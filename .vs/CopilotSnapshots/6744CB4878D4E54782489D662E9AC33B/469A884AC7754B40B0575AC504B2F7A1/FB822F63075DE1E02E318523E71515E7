@@ -1,0 +1,128 @@
+﻿# Media Search & Filter API Test Script
+# Testet alle Such- und Filterfunktionen des /api/media Endpoints
+
+Write-Host "=== Media Search & Filter API Tests ===" -ForegroundColor Cyan
+Write-Host ""
+Write-Host "WICHTIG: Server muss laufen auf http://localhost:8080" -ForegroundColor Yellow
+Write-Host "Starte Server mit: dotnet run --project Semesterprojekt" -ForegroundColor Yellow
+Write-Host ""
+
+$baseUrl = "http://localhost:8080"
+$token = "" # Wird nach Login gesetzt
+
+# Helper Function
+function Test-Endpoint {
+    param($Name, $Url, $ExpectedStatus = 200)
+    Write-Host "TEST: $Name" -ForegroundColor Yellow
+    Write-Host "URL: $Url" -ForegroundColor Gray
+    
+    try {
+        $headers = @{}
+        if ($token) { $headers["Authorization"] = "Bearer $token" }
+        
+        $response = Invoke-RestMethod -Uri $Url -Method GET -Headers $headers -ErrorAction Stop
+        Write-Host "? SUCCESS - Status: 200" -ForegroundColor Green
+        Write-Host "Results: $($response.Count) media found" -ForegroundColor Gray
+        Write-Host ""
+        return $response
+    }
+    catch {
+        Write-Host "? FAILED - $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host ""
+        return $null
+    }
+}
+
+Write-Host "Step 1: Register & Login" -ForegroundColor Cyan
+Write-Host "------------------------" -ForegroundColor Cyan
+
+# Register
+$registerBody = @{
+    username = "testuser_search"
+    password = "Test123!"
+    email = "search@test.com"
+} | ConvertTo-Json
+
+try {
+    $null = Invoke-RestMethod -Uri "$baseUrl/api/users/register" -Method POST -Body $registerBody -ContentType "application/json" -ErrorAction SilentlyContinue
+    Write-Host "? User registered (or already exists)" -ForegroundColor Green
+}
+catch {
+    Write-Host "? User already exists (OK)" -ForegroundColor Green
+}
+
+# Login
+$loginBody = @{
+    username = "testuser_search"
+    password = "Test123!"
+} | ConvertTo-Json
+
+try {
+    $loginResponse = Invoke-RestMethod -Uri "$baseUrl/api/users/login" -Method POST -Body $loginBody -ContentType "application/json"
+    $token = $loginResponse.token
+    Write-Host "? Login successful" -ForegroundColor Green
+    Write-Host "Token: $($token.Substring(0, [Math]::Min(20, $token.Length)))..." -ForegroundColor Gray
+    Write-Host ""
+}
+catch {
+    Write-Host "? Login failed: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "Stelle sicher, dass der Server läuft!" -ForegroundColor Yellow
+    exit
+}
+
+Write-Host "Step 2: Search & Filter Tests" -ForegroundColor Cyan
+Write-Host "-----------------------------" -ForegroundColor Cyan
+Write-Host ""
+
+# Test 1: Get all media
+Test-Endpoint "1. Get All Media" "$baseUrl/api/media"
+
+# Test 2: Search by title (partial match)
+Test-Endpoint "2. Search by Title (partial)" "$baseUrl/api/media?title=matrix"
+
+# Test 3: Filter by genre
+Test-Endpoint "3. Filter by Genre" "$baseUrl/api/media?genre=action"
+
+# Test 4: Filter by media type
+Test-Endpoint "4. Filter by Type (movies only)" "$baseUrl/api/media?mediaType=movie"
+Test-Endpoint "5. Filter by Type (series only)" "$baseUrl/api/media?mediaType=series"
+
+# Test 5: Filter by release year
+Test-Endpoint "6. Filter by Release Year" "$baseUrl/api/media?releaseYear=2003"
+
+# Test 6: Filter by age restriction
+Test-Endpoint "7. Filter by Age (Kid-friendly)" "$baseUrl/api/media?ageRestriction=6"
+Test-Endpoint "8. Filter by Age (16+)" "$baseUrl/api/media?ageRestriction=16"
+
+# Test 7: Filter by minimum score
+Test-Endpoint "9. Filter by Min Score (4.5+)" "$baseUrl/api/media?minScore=4.5"
+
+# Test 8: Combined filters
+Test-Endpoint "10. Combined: Action Movies from 2003" "$baseUrl/api/media?genre=action&mediaType=movie&releaseYear=2003"
+Test-Endpoint "11. Combined: High-rated (4.5+) Movies" "$baseUrl/api/media?mediaType=movie&minScore=4.5"
+
+# Test 9: Sorting
+Test-Endpoint "12. Sort by Title" "$baseUrl/api/media?sortBy=title"
+Test-Endpoint "13. Sort by Year" "$baseUrl/api/media?sortBy=year"
+Test-Endpoint "14. Sort by Score (best first)" "$baseUrl/api/media?sortBy=score"
+
+# Test 10: Edge cases
+Test-Endpoint "15. No Results (invalid title)" "$baseUrl/api/media?title=ThisDoesNotExist12345"
+Test-Endpoint "16. Case Insensitive Search" "$baseUrl/api/media?title=MATRIX"
+
+Write-Host ""
+Write-Host "=== Test Summary ===" -ForegroundColor Cyan
+Write-Host "All search and filter tests completed!" -ForegroundColor Green
+Write-Host ""
+Write-Host "Supported Query Parameters:" -ForegroundColor Yellow
+Write-Host "  - title: Partial match, case-insensitive" -ForegroundColor Gray
+Write-Host "  - genre: Exact match, case-insensitive" -ForegroundColor Gray
+Write-Host "  - mediaType: 'movie' or 'series'" -ForegroundColor Gray
+Write-Host "  - releaseYear: Exact year (e.g., 2003)" -ForegroundColor Gray
+Write-Host "  - ageRestriction: Maximum age (0, 6, 12, 16, 18)" -ForegroundColor Gray
+Write-Host "  - minScore: Minimum rating (0.0-5.0)" -ForegroundColor Gray
+Write-Host "  - sortBy: 'title', 'year', or 'score'" -ForegroundColor Gray
+Write-Host ""
+Write-Host "Unit Tests ausführen:" -ForegroundColor Yellow
+Write-Host "  dotnet test" -ForegroundColor Gray
+Write-Host "  dotnet test --logger 'console;verbosity=detailed'" -ForegroundColor Gray

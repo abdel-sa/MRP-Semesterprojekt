@@ -1,0 +1,98 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+using Semesterprojekt.Services;
+using NSubstitute;
+
+namespace Semesterprojekt.Test;
+
+
+/// Unit Tests für AuthService - Boundary Value Analysis
+
+[TestFixture]
+public class AuthServiceTests
+{
+    private IMrpRepository _store = null!;
+    private AuthService _authService = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        // Arrange: Test-Repository und AuthService initialisieren
+        _store = new InMemoryStore();
+        _authService = new AuthService(_store);
+    }
+
+    [Test]
+    public void ValidateBearer_WithValidToken_ReturnsUser()
+    {
+        // Arrange
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+        var token = _store.IssueToken(user);
+
+        // Act
+        var result = _authService.ValidateBearer($"Bearer {token.Value}");
+
+        // Assert
+        Assert.That(result, Is.Not.Null);
+        Assert.That(result!.Username, Is.EqualTo("testuser"));
+    }
+
+    // Test Case 1: Using Mock - Invalid Bearer Token Format
+    [Test]
+    public void ValidateBearer_WithInvalidFormat_ReturnsNull()
+    {
+        // Arrange: Mock-Repository erstellen
+        var mockStore = Substitute.For<IMrpRepository>();
+        var authService = new AuthService(mockStore);
+
+        // Act: Verschiedene ungültige Formate testen
+        var result1 = authService.ValidateBearer("InvalidFormat token123");
+        var result2 = authService.ValidateBearer("token123");
+        var result3 = authService.ValidateBearer(null);
+        var result4 = authService.ValidateBearer("");
+
+        // Assert: Alle sollten null zurückgeben
+        Assert.That(result1, Is.Null);
+        Assert.That(result2, Is.Null);
+        Assert.That(result3, Is.Null);
+        Assert.That(result4, Is.Null);
+
+        // Verifizieren, dass TryGetToken niemals aufgerufen wurde
+        mockStore.DidNotReceive().TryGetToken(Arg.Any<string>(), out Arg.Any<Token?>());
+    }
+
+    // Test Case 2: Using Mock - Token Exists But User Not Found
+    [Test]
+    public void ValidateBearer_TokenExistsButUserNotFound_ReturnsNull()
+    {
+        // Arrange: Mock-Repository erstellen
+        var mockStore = Substitute.For<IMrpRepository>();
+        var authService = new AuthService(mockStore);
+
+        // Mock: TryGetToken gibt true zurück mit einem Token
+        var token = new Token { Value = "valid-token-123", UserId = 999 };
+        Token? outToken = token;
+        mockStore.TryGetToken("valid-token-123", out outToken).Returns(x =>
+        {
+            x[1] = token;
+            return true;
+        });
+
+        // Mock: Users-Liste ist leer (User nicht gefunden)
+        mockStore.Users.Returns(new List<User>());
+
+        // Act
+        var result = authService.ValidateBearer("Bearer valid-token-123");
+
+        // Assert
+        Assert.That(result, Is.Null);
+
+        // Verifizieren, dass TryGetToken genau einmal aufgerufen wurde
+        mockStore.Received(1).TryGetToken("valid-token-123", out Arg.Any<Token?>());
+        
+        // Verifizieren, dass auf Users zugegriffen wurde
+        var users = mockStore.Received(1).Users;
+    }
+}

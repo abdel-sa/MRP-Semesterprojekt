@@ -1,0 +1,168 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für Favorites - Black Box Testing
+/// </summary>
+[TestFixture]
+public class FavoritesTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+    }
+
+    [Test]
+    public void AddFavorite_AddsMediaToUserFavorites()
+    {
+        // Arrange
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        // Act
+        _store.AddFavorite(user.Id, media.Id);
+
+        // Assert
+        Assert.That(_store.Favorites.Contains((user.Id, media.Id)), Is.True);
+    }
+
+    [Test]
+    public void AddFavorite_MultipleTimes_IsIdempotent()
+    {
+        // Arrange
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        // Act: Add favorite mehrmals
+        _store.AddFavorite(user.Id, media.Id);
+        _store.AddFavorite(user.Id, media.Id);
+        _store.AddFavorite(user.Id, media.Id);
+
+        // Assert: HashSet verhindert Duplikate
+        var count = _store.Favorites.Count(f => f.userId == user.Id && f.mediaId == media.Id);
+        Assert.That(count, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RemoveFavorite_RemovesMediaFromFavorites()
+    {
+        // Arrange
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        _store.AddFavorite(user.Id, media.Id);
+
+        // Act
+        _store.RemoveFavorite(user.Id, media.Id);
+
+        // Assert
+        Assert.That(_store.Favorites.Contains((user.Id, media.Id)), Is.False);
+    }
+
+    [Test]
+    public void RemoveFavorite_WhenNotExists_DoesNotThrowError()
+    {
+        // Arrange
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        // Act & Assert: Sollte keine Exception werfen
+        Assert.DoesNotThrow(() => _store.RemoveFavorite(user.Id, media.Id));
+    }
+
+    [Test]
+    public void RemoveFavoritesByMedia_RemovesAllUserFavoritesForMedia()
+    {
+        // Arrange
+        var user1 = new User { Id = 1, Username = "user1", PasswordHash = "hash" };
+        var user2 = new User { Id = 2, Username = "user2", PasswordHash = "hash" };
+        _store.Users.Add(user1);
+        _store.Users.Add(user2);
+
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        _store.AddFavorite(user1.Id, media.Id);
+        _store.AddFavorite(user2.Id, media.Id);
+
+        // Act
+        _store.RemoveFavoritesByMedia(media.Id);
+
+        // Assert
+        var remainingFavorites = _store.Favorites.Where(f => f.mediaId == media.Id).ToList();
+        Assert.That(remainingFavorites, Is.Empty);
+    }
+
+    [Test]
+    public void GetUserFavorites_ReturnsAllFavoritesForUser()
+    {
+        // Arrange
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var media1 = _store.CreateMedia(new Media { Title = "Movie 1", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2020, AgeRestriction = 12 });
+        var media2 = _store.CreateMedia(new Media { Title = "Movie 2", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2021, AgeRestriction = 16 });
+        var media3 = _store.CreateMedia(new Media { Title = "Movie 3", MediaType = "series", CreatorUserId = 1, ReleaseYear = 2022, AgeRestriction = 18 });
+
+        _store.AddFavorite(user.Id, media1.Id);
+        _store.AddFavorite(user.Id, media2.Id);
+        _store.AddFavorite(user.Id, media3.Id);
+
+        // Act
+        var userFavorites = _store.Favorites.Where(f => f.userId == user.Id).Select(f => f.mediaId).ToList();
+
+        // Assert
+        Assert.That(userFavorites.Count, Is.EqualTo(3));
+        Assert.That(userFavorites, Contains.Item(media1.Id));
+        Assert.That(userFavorites, Contains.Item(media2.Id));
+        Assert.That(userFavorites, Contains.Item(media3.Id));
+    }
+}

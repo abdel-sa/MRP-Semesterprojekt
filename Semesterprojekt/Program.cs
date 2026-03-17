@@ -18,7 +18,8 @@ internal class Program
 
         // HTTP Listener
         var listener = new HttpListener();
-        listener.Prefixes.Add("http://localhost:8080/");
+        listener.Prefixes.Add("http://+:8080/");
+
         listener.Start();
         Console.WriteLine("MRP server listening on http://localhost:8080/");
 

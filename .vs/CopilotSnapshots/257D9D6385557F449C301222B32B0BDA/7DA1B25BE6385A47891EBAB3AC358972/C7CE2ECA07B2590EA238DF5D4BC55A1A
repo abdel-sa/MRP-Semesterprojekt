@@ -1,0 +1,27 @@
+﻿using System.Net;
+using static System.Net.WebRequestMethods;
+
+namespace Semesterprojekt;
+
+class Program
+{
+    static async Task Main(string[] args)
+    {
+        var port = 8080;
+        var prefix = $"http://localhost:{port}/";
+        var listener = new HttpListener();
+        listener.Prefixes.Add(prefix);
+        listener.Start();
+        Console.WriteLine($"MRP server listening on {prefix}");
+
+        var store = new Storage.InMemoryStore();
+        var auth = new Services.AuthService(store);
+        var router = new Http.Router(store, auth);
+
+        while (true)
+        {
+            var ctx = await listener.GetContextAsync();
+            _ = Task.Run(() => router.HandleAsync(ctx));
+        }
+    }
+}

@@ -1,0 +1,29 @@
+﻿using System.Net;
+using Mrp.Server.Storage;
+using Mrp.Server.Http;
+using Semesterprojekt.Services;
+
+namespace Semesterprojekt;
+
+class Program
+{
+    static async Task Main(string[] args)
+    {
+        var port = 8080;
+        var prefix = $"http://localhost:{port}/";
+        var listener = new HttpListener();
+        listener.Prefixes.Add(prefix);
+        listener.Start();
+        Console.WriteLine($"MRP server listening on {prefix}");
+
+        var store = new InMemoryStore();
+        var auth = new AuthService(store);
+        var router = new Router(store, auth);
+
+        while (true)
+        {
+            var ctx = await listener.GetContextAsync();
+            _ = Task.Run(() => router.HandleAsync(ctx));
+        }
+    }
+}

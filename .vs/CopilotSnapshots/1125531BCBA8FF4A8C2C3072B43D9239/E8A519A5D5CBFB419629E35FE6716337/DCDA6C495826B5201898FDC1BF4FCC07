@@ -1,0 +1,107 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+using Semesterprojekt.Services;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für AuthService - Boundary Value Analysis
+/// </summary>
+[TestFixture]
+public class AuthServiceTests
+{
+    private IMrpRepository _store = null!;
+    private AuthService _authService = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        // Arrange: Test-Repository und AuthService initialisieren
+        _store = new InMemoryStore();
+        _authService = new AuthService(_store);
+    }
+
+    [Test]
+    public void ValidateBearer_WithNullAuthHeader_ReturnsNull()
+    {
+        // Arrange: Boundary Case - null input
+        string? authHeader = null;
+
+        // Act
+        var result = _authService.ValidateBearer(authHeader);
+
+        // Assert
+        Assert.That(result, Is.Null);
+    }
+
+    [Test]
+    public void ValidateBearer_WithEmptyAuthHeader_ReturnsNull()
+    {
+        // Arrange: Boundary Case - empty string
+        string authHeader = "";
+
+        // Act
+        var result = _authService.ValidateBearer(authHeader);
+
+        // Assert
+        Assert.That(result, Is.Null);
+    }
+
+    [Test]
+    public void ValidateBearer_WithWhitespaceAuthHeader_ReturnsNull()
+    {
+        // Arrange: Boundary Case - whitespace only
+        string authHeader = "   ";
+
+        // Act
+        var result = _authService.ValidateBearer(authHeader);
+
+        // Assert
+        Assert.That(result, Is.Null);
+    }
+
+    [Test]
+    public void ValidateBearer_WithInvalidFormat_ReturnsNull()
+    {
+        // Arrange: Invalid format (missing "Bearer " prefix)
+        string authHeader = "InvalidToken123";
+
+        // Act
+        var result = _authService.ValidateBearer(authHeader);
+
+        // Assert
+        Assert.That(result, Is.Null);
+    }
+
+    [Test]
+    public void ValidateBearer_WithValidToken_ReturnsUser()
+    {
+        // Arrange: Gültiger User und Token
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash123" };
+        _store.Users.Add(user);
+        var token = _store.IssueToken(user);
+        string authHeader = $"Bearer {token.Value}";
+
+        // Act
+        var result = _authService.ValidateBearer(authHeader);
+
+        // Assert
+        Assert.That(result, Is.Not.Null);
+        Assert.That(result!.Id, Is.EqualTo(user.Id));
+        Assert.That(result.Username, Is.EqualTo(user.Username));
+    }
+
+    [Test]
+    public void ValidateBearer_WithUnknownToken_ReturnsNull()
+    {
+        // Arrange: Token existiert nicht im Store
+        string authHeader = "Bearer unknown-token-xyz";
+
+        // Act
+        var result = _authService.ValidateBearer(authHeader);
+
+        // Assert
+        Assert.That(result, Is.Null);
+    }
+}

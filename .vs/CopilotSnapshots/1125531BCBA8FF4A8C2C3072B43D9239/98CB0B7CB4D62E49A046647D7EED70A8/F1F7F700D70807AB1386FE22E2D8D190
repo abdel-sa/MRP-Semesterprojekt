@@ -1,0 +1,48 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für Rating - Boundary Value Analysis
+/// </summary>
+[TestFixture]
+public class RatingTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+    }
+
+    [Test]
+    public void CreateRating_WithValidStars_CreatesSuccessfully()
+    {
+        // Arrange
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        // Act
+        var rating = _store.CreateRating(new Rating
+        {
+            MediaId = media.Id,
+            UserId = 1,
+            Stars = 4,
+            Comment = "Great movie!"
+        });
+
+        // Assert
+        Assert.That(rating.Id, Is.GreaterThan(0));
+        Assert.That(rating.Stars, Is.EqualTo(4));
+        Assert.That(rating.IsConfirmed, Is.False);
+    }
+}

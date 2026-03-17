@@ -1,0 +1,267 @@
+﻿using Mrp.Server.Models;
+using System.Collections.Concurrent;
+using System.Data;
+using Npgsql;
+using Dapper;
+
+namespace Mrp.Server.Storage;
+
+// Custom Dapper Type Handler für PostgreSQL TEXT[] zu List<string>
+public class StringListTypeHandler : SqlMapper.TypeHandler<List<string>>
+{
+    public override void SetValue(IDbDataParameter parameter, List<string>? value)
+    {
+        parameter.Value = value?.ToArray() ?? Array.Empty<string>();
+    }
+
+    public override List<string> Parse(object value)
+    {
+        if (value is string[] arr)
+            return arr.ToList();
+        return new List<string>();
+    }
+}
+
+public class PostgresRepository : IMrpRepository
+{
+    private readonly string _connectionString;
+
+    static PostgresRepository()
+    {
+        // Registriere Custom Type Handler für List<string> → TEXT[]
+        SqlMapper.AddTypeHandler(new StringListTypeHandler());
+    }
+
+    public PostgresRepository(string connectionString)
+    {
+        _connectionString = connectionString;
+    }
+
+    // NOTE: For compatibility, we provide in-memory views of lists but prefer DB operations for add/get
+    public List<User> Users => GetAllUsers().ToList();
+    public List<Media> Media => GetAllMedia().ToList();
+    public List<Rating> Ratings => GetAllRatings().ToList();
+    public HashSet<(int userId, int mediaId)> Favorites => GetAllFavorites().ToHashSet();
+
+    public ConcurrentDictionary<string, Token> Tokens { get; } = new();
+
+    public int NextUserId() => throw new NotSupportedException("Use AddUser to persist to DB");
+    public int NextMediaId() => throw new NotSupportedException("Use DB INSERT to get next id");
+    public int NextRatingId() => throw new NotSupportedException("Use DB INSERT to get next id");
+
+    public User AddUser(User user)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        var id = conn.ExecuteScalar<int>("INSERT INTO users (username, password_hash, email) VALUES (@Username, @PasswordHash, @Email) RETURNING id", new { user.Username, user.PasswordHash, user.Email });
+        user.Id = id;
+        return user;
+    }
+
+    public User? GetUserByUsername(string username)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        return conn.QueryFirstOrDefault<User>("SELECT id, username, password_hash as PasswordHash, email FROM users WHERE username = @username", new { username });
+    }
+
+    public Token IssueToken(User user)
+    {
+        var value = $"{user.Username}-{Guid.NewGuid()}";
+        var t = new Token { Value = value, UserId = user.Id };
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        conn.Execute("INSERT INTO tokens (value, user_id) VALUES (@Value, @UserId)", new { t.Value, t.UserId });
+        Tokens[value] = t;
+        return t;
+    }
+
+    public bool TryGetToken(string value, out Token? token)
+    {
+        if (Tokens.TryGetValue(value, out token)) return true;
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        var t = conn.QueryFirstOrDefault<Token>("SELECT value, user_id as UserId, issued_at as IssuedAt FROM tokens WHERE value = @value", new { value });
+        if (t is null) return false;
+        Tokens[value] = t;
+        token = t;
+        return true;
+    }
+
+    // Media operations
+    public Media CreateMedia(Media media)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        var genres = media.Genres?.ToArray() ?? Array.Empty<string>();
+        var id = conn.ExecuteScalar<int>(@"INSERT INTO media (creator_user_id, title, description, media_type, release_year, age_restriction, genres, score)
+                                          VALUES (@CreatorUserId, @Title, @Description, @MediaType, @ReleaseYear, @AgeRestriction, @Genres, @Score) RETURNING id",
+                                          new { media.CreatorUserId, media.Title, media.Description, media.MediaType, media.ReleaseYear, media.AgeRestriction, Genres = genres, media.Score });
+        media.Id = id;
+        return media;
+    }
+
+    public Media? GetMediaById(int id)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        var row = conn.QueryFirstOrDefault(@"SELECT id, creator_user_id as CreatorUserId, title, description, media_type as MediaType, release_year as ReleaseYear, age_restriction as AgeRestriction, genres, score
+                                            FROM media WHERE id = @id", new { id });
+        if (row is null) return null;
+        var media = new Media
+        {
+            Id = row.id,
+            CreatorUserId = row.creatoruserid,
+            Title = row.title,
+            Description = row.description,
+            MediaType = row.mediatype,
+            ReleaseYear = (int)row.releaseyear,
+            AgeRestriction = (int)row.agerestriction,
+            Genres = ((string[]?)row.genres)?.ToList() ?? new List<string>(),
+            Score = (double)row.score
+        };
+        return media;
+    }
+
+    public bool UpdateMedia(Media media)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        var genres = media.Genres?.ToArray() ?? Array.Empty<string>();
+        var affected = conn.Execute(@"UPDATE media SET title = @Title, description = @Description, media_type = @MediaType, release_year = @ReleaseYear, age_restriction = @AgeRestriction, genres = @Genres, score = @Score WHERE id = @Id",
+            new { media.Title, media.Description, media.MediaType, media.ReleaseYear, media.AgeRestriction, Genres = genres, media.Score, media.Id });
+        return affected > 0;
+    }
+
+    public bool DeleteMedia(int id)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        conn.Execute("DELETE FROM favorites WHERE media_id = @id", new { id });
+        conn.Execute("DELETE FROM ratings WHERE media_id = @id", new { id });
+        var affected = conn.Execute("DELETE FROM media WHERE id = @id", new { id });
+        return affected > 0;
+    }
+
+    // Rating operations
+    public Rating CreateRating(Rating rating)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        var id = conn.ExecuteScalar<int>(@"INSERT INTO ratings (media_id, user_id, stars, comment, is_confirmed, created_at, updated_at)
+                                         VALUES (@MediaId, @UserId, @Stars, @Comment, @IsConfirmed, @CreatedAt, @UpdatedAt) RETURNING id",
+                                         new { rating.MediaId, rating.UserId, rating.Stars, rating.Comment, rating.IsConfirmed, rating.CreatedAt, rating.UpdatedAt });
+        rating.Id = id;
+        RecalculateMediaScore(rating.MediaId);
+        return rating;
+    }
+
+    public Rating? GetRatingById(int id)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        var row = conn.QueryFirstOrDefault(@"SELECT id, media_id as MediaId, user_id as UserId, stars as Stars, comment as Comment, is_confirmed as IsConfirmed, created_at as CreatedAt, updated_at as UpdatedAt
+                                           FROM ratings WHERE id = @id", new { id });
+        if (row is null) return null;
+        var r = new Rating
+        {
+            Id = (int)row.id,
+            MediaId = (int)row.mediaid,
+            UserId = (int)row.userid,
+            Stars = (int)row.stars,
+            Comment = (string?)row.comment,
+            IsConfirmed = (bool)row.is_confirmed,
+            CreatedAt = (DateTime)row.created_at,
+            UpdatedAt = (DateTime?)row.updated_at
+        };
+        return r;
+    }
+
+    public bool UpdateRating(Rating rating)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        var affected = conn.Execute(@"UPDATE ratings SET stars = @Stars, comment = @Comment, is_confirmed = @IsConfirmed, updated_at = @UpdatedAt WHERE id = @Id",
+            new { rating.Stars, rating.Comment, rating.IsConfirmed, rating.UpdatedAt, rating.Id });
+        RecalculateMediaScore(rating.MediaId);
+        return affected > 0;
+    }
+
+    // Favorite operations
+    public void AddFavorite(int userId, int mediaId)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        conn.Execute("INSERT INTO favorites (user_id, media_id) VALUES (@userId, @mediaId) ON CONFLICT DO NOTHING", new { userId, mediaId });
+    }
+
+    public void RemoveFavorite(int userId, int mediaId)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        conn.Execute("DELETE FROM favorites WHERE user_id = @userId AND media_id = @mediaId", new { userId, mediaId });
+    }
+
+    public void RemoveFavoritesByMedia(int mediaId)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        conn.Execute("DELETE FROM favorites WHERE media_id = @mediaId", new { mediaId });
+    }
+
+    // Misc
+    public void RecalculateMediaScore(int mediaId)
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        var avg = conn.ExecuteScalar<double?>("SELECT AVG(stars) FROM ratings WHERE media_id = @mediaId", new { mediaId });
+        var score = avg.HasValue ? Math.Round(avg.Value, 2) : 0.0;
+        conn.Execute("UPDATE media SET score = @score WHERE id = @mediaId", new { score, mediaId });
+    }
+
+    // Simple DB readers for compatibility
+    private IEnumerable<User> GetAllUsers()
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        return conn.Query<User>("SELECT id, username, password_hash as PasswordHash, email FROM users");
+    }
+
+    private IEnumerable<Media> GetAllMedia()
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        // Dapper wird automatisch den StringListTypeHandler für genres verwenden
+        var results = conn.Query<dynamic>("SELECT id, creator_user_id as CreatorUserId, title, description, media_type as MediaType, release_year as ReleaseYear, age_restriction as AgeRestriction, genres, score FROM media");
+        
+        foreach (var row in results)
+        {
+            yield return new Media
+            {
+                Id = row.id,
+                CreatorUserId = row.creatoruserid,
+                Title = row.title,
+                Description = row.description,
+                MediaType = row.mediatype,
+                ReleaseYear = (int)row.releaseyear,
+                AgeRestriction = (int)row.agerestriction,
+                Genres = ((string[]?)row.genres)?.ToList() ?? new List<string>(),
+                Score = (double)row.score
+            };
+        }
+    }
+
+    private IEnumerable<Rating> GetAllRatings()
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        return conn.Query<Rating>("SELECT id, media_id as MediaId, user_id as UserId, stars as Stars, comment as Comment, is_confirmed as IsConfirmed, created_at as CreatedAt, updated_at as UpdatedAt FROM ratings");
+    }
+
+    private IEnumerable<(int userId, int mediaId)> GetAllFavorites()
+    {
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        return conn.Query<(int, int)>("SELECT user_id, media_id FROM favorites");
+    }
+}

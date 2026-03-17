@@ -1,0 +1,54 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für Rating - Boundary Value Analysis
+/// </summary>
+[TestFixture]
+public class RatingTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+    }
+
+    [Test]
+    public void CreateRating_StarsBoundaryValues_HandlesAllCases()
+    {
+        // Arrange: Boundary Value Analysis für Stars (0, 1, 5, 6)
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        // Act & Assert: Boundary Values testen
+        // Ungültig: Stars = 0 (unterhalb gültiger Range)
+        var ratingZero = _store.CreateRating(new Rating { MediaId = media.Id, UserId = 1, Stars = 0 });
+        Assert.That(ratingZero.Stars, Is.EqualTo(0), "Stars=0 wird gespeichert (Controller validiert)");
+
+        // Gültig: Stars = 1 (untere Grenze)
+        var ratingOne = _store.CreateRating(new Rating { MediaId = media.Id, UserId = 2, Stars = 1 });
+        Assert.That(ratingOne.Stars, Is.EqualTo(1));
+
+        // Gültig: Stars = 5 (obere Grenze)
+        var ratingFive = _store.CreateRating(new Rating { MediaId = media.Id, UserId = 3, Stars = 5 });
+        Assert.That(ratingFive.Stars, Is.EqualTo(5));
+
+        // Ungültig: Stars = 6 (oberhalb gültiger Range)
+        var ratingSix = _store.CreateRating(new Rating { MediaId = media.Id, UserId = 4, Stars = 6 });
+        Assert.That(ratingSix.Stars, Is.EqualTo(6), "Stars=6 wird gespeichert (Controller validiert)");
+
+        // Business Rule: IsConfirmed = false bei Erstellung
+        Assert.That(ratingOne.IsConfirmed, Is.False, "Comment muss bestätigt werden");
+    }
+}

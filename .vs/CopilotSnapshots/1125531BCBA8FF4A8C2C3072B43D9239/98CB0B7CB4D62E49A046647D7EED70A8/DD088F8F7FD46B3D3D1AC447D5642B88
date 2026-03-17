@@ -1,0 +1,57 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+using Semesterprojekt.Services;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für AuthService - Boundary Value Analysis
+/// </summary>
+[TestFixture]
+public class AuthServiceTests
+{
+    private IMrpRepository _store = null!;
+    private AuthService _authService = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        // Arrange: Test-Repository und AuthService initialisieren
+        _store = new InMemoryStore();
+        _authService = new AuthService(_store);
+    }
+
+    [Test]
+    public void ValidateBearer_BoundaryValueAnalysis_HandlesAllCases()
+    {
+        // Arrange: Boundary Cases - null, empty, whitespace, invalid, valid
+        string? authHeaderNull = null;
+        string authHeaderEmpty = "";
+        string authHeaderWhitespace = "   ";
+        string authHeaderInvalid = "InvalidToken123";
+        
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash123" };
+        _store.Users.Add(user);
+        var token = _store.IssueToken(user);
+        string authHeaderValid = $"Bearer {token.Value}";
+
+        // Act
+        var resultNull = _authService.ValidateBearer(authHeaderNull);
+        var resultEmpty = _authService.ValidateBearer(authHeaderEmpty);
+        var resultWhitespace = _authService.ValidateBearer(authHeaderWhitespace);
+        var resultInvalid = _authService.ValidateBearer(authHeaderInvalid);
+        var resultValid = _authService.ValidateBearer(authHeaderValid);
+
+        // Assert: Boundary Cases sollten null zurückgeben
+        Assert.That(resultNull, Is.Null, "Null sollte null zurückgeben");
+        Assert.That(resultEmpty, Is.Null, "Empty sollte null zurückgeben");
+        Assert.That(resultWhitespace, Is.Null, "Whitespace sollte null zurückgeben");
+        Assert.That(resultInvalid, Is.Null, "Invalid Format sollte null zurückgeben");
+        
+        // Assert: Gültiger Token sollte User zurückgeben
+        Assert.That(resultValid, Is.Not.Null, "Gültiger Token sollte User zurückgeben");
+        Assert.That(resultValid!.Id, Is.EqualTo(user.Id));
+        Assert.That(resultValid.Username, Is.EqualTo(user.Username));
+    }
+}

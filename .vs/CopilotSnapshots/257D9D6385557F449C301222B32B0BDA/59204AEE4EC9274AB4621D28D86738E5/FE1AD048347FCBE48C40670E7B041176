@@ -1,0 +1,37 @@
+﻿using Mrp.Server.Models;
+using System.Collections.Concurrent;
+
+namespace Mrp.Server.Storage;
+
+public class InMemoryStore : IMrpRepository
+{
+    // ID-Zähler
+    private int _userId = 0;
+    private int _mediaId = 0;
+    private int _ratingId = 0;
+
+    // Benutzer + Tokens
+    public List<User> Users { get; } = new();
+    public ConcurrentDictionary<string, Token> Tokens { get; } = new();
+
+    // Medien + Favoriten
+    public List<Media> Media { get; } = new();
+    public HashSet<(int userId, int mediaId)> Favorites { get; } = new();
+
+    // Ratings (neu)
+    public List<Rating> Ratings { get; } = new();
+
+    // ID-Generatoren
+    public int NextUserId() => Interlocked.Increment(ref _userId);
+    public int NextMediaId() => Interlocked.Increment(ref _mediaId);
+    public int NextRatingId() => Interlocked.Increment(ref _ratingId);
+
+    // Token ausstellen
+    public Token IssueToken(User user)
+    {
+        var value = $"{user.Username}-mrpToken";
+        var t = new Token { Value = value, UserId = user.Id };
+        Tokens[value] = t;
+        return t;
+    }
+}

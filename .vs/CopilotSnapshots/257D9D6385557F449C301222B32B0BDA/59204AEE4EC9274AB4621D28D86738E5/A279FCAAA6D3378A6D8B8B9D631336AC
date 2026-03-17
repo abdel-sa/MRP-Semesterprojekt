@@ -1,0 +1,14 @@
+﻿using Mrp.Server.Models;
+
+namespace Mrp.Server.Storage;
+
+public interface IMrpRepository
+{
+    List<User> Users { get; }
+    List<Media> Media { get; }
+    HashSet<(int userId, int mediaId)> Favorites { get; }
+
+    int NextUserId();
+    int NextMediaId();
+    Token IssueToken(User user);
+}

@@ -1,0 +1,250 @@
+﻿# Leaderboard API Documentation
+
+## Endpoint
+```
+GET /api/leaderboard?type=users|media
+```
+
+**Authentication:** Required (Bearer Token)
+
+---
+
+## Description
+Get the top 10 users or top 10 media entries based on different criteria.
+
+---
+
+## Query Parameters
+
+| Parameter | Type | Required | Description | Values |
+|-----------|------|----------|-------------|---------|
+| `type` | string | No | Type of leaderboard | `users` (default) or `media` |
+
+---
+
+## Leaderboard Types
+
+### 1. **Users Leaderboard** (`?type=users`)
+**Sorting criteria (in order):**
+1. **Likes received** (descending) - Total likes on their ratings
+2. **Ratings count** (descending) - Number of ratings created
+3. **Username** (ascending) - Alphabetical tie-breaker
+
+**Returns:** Top 10 most active/popular users
+
+### 2. **Media Leaderboard** (`?type=media`)
+**Sorting criteria (in order):**
+1. **Score** (descending) - Average rating score
+2. **Ratings count** (descending) - Number of ratings received
+3. **Title** (ascending) - Alphabetical tie-breaker
+
+**Returns:** Top 10 highest-rated media
+
+---
+
+## Examples
+
+### Get Top Users Leaderboard
+```bash
+GET /api/leaderboard?type=users
+# or just
+GET /api/leaderboard
+```
+
+**Response:**
+```json
+{
+  "type": "users",
+  "items": [
+    {
+      "id": 5,
+      "username": "MovieCritic123",
+      "ratingsCount": 42,
+      "avgStarsGiven": 4.12,
+      "likesReceived": 128
+    },
+    {
+      "id": 12,
+      "username": "FilmFan",
+      "ratingsCount": 35,
+      "avgStarsGiven": 3.8,
+      "likesReceived": 95
+    },
+    ...
+  ]
+}
+```
+
+### Get Top Media Leaderboard
+```bash
+GET /api/leaderboard?type=media
+```
+
+**Response:**
+```json
+{
+  "type": "media",
+  "items": [
+    {
+      "id": 1,
+      "title": "The Shawshank Redemption",
+      "score": 4.9,
+      "ratings": 1542,
+      "genres": ["drama", "crime"]
+    },
+    {
+      "id": 42,
+      "title": "The Matrix",
+      "score": 4.8,
+      "ratings": 1203,
+      "genres": ["action", "sci-fi"]
+    },
+    ...
+  ]
+}
+```
+
+---
+
+## Response Format
+
+### Users Leaderboard Response
+```typescript
+{
+  "type": "users",
+  "items": [
+    {
+      "id": number,              // User ID
+      "username": string,        // Username
+      "ratingsCount": number,    // Number of ratings created
+      "avgStarsGiven": number,   // Average stars given (0.0-5.0)
+      "likesReceived": number    // Total likes on their ratings
+    }
+  ]
+}
+```
+
+### Media Leaderboard Response
+```typescript
+{
+  "type": "media",
+  "items": [
+    {
+      "id": number,           // Media ID
+      "title": string,        // Media title
+      "score": number,        // Average rating (0.0-5.0)
+      "ratings": number,      // Number of ratings
+      "genres": string[]      // List of genres
+    }
+  ]
+}
+```
+
+---
+
+## Sorting Logic
+
+### Users Leaderboard
+Ranks users by their engagement and popularity:
+1. **Primary:** Users with most likes on their ratings
+2. **Secondary:** Users with most ratings created
+3. **Tie-breaker:** Alphabetical by username
+
+### Media Leaderboard
+Ranks media by quality and popularity:
+1. **Primary:** Highest average score
+2. **Secondary:** Most ratings received
+3. **Tie-breaker:** Alphabetical by title
+
+---
+
+## Business Rules
+
+- **Top 10 limit:** Always returns maximum 10 items
+- **No authentication on query parameter:** Type defaults to "users" if invalid
+- **Empty results:** Returns empty array if no users/media exist
+- **Score calculation:** Based on confirmed ratings only (if comment confirmation is implemented)
+- **Likes:** Only counts distinct user IDs in `LikedBy` set
+
+---
+
+## Use Cases
+
+### 1. Discover Popular Users
+Find the most active community members to follow or trust their recommendations.
+
+### 2. Find Best Content
+Quickly discover the highest-rated movies and series on the platform.
+
+### 3. Community Engagement
+Gamification - users can see their ranking and strive to improve.
+
+### 4. Quality Metrics
+Platform administrators can track which content performs best.
+
+---
+
+## Testing
+
+### cURL Examples
+```bash
+# Get top users
+curl -X GET "http://localhost:8080/api/leaderboard?type=users" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+
+# Get top media
+curl -X GET "http://localhost:8080/api/leaderboard?type=media" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+### PowerShell Example
+```powershell
+$token = "your-bearer-token-here"
+$headers = @{ "Authorization" = "Bearer $token" }
+
+# Top users
+Invoke-RestMethod -Uri "http://localhost:8080/api/leaderboard?type=users" `
+  -Headers $headers -Method GET
+
+# Top media
+Invoke-RestMethod -Uri "http://localhost:8080/api/leaderboard?type=media" `
+  -Headers $headers -Method GET
+```
+
+---
+
+## Error Responses
+
+### 401 Unauthorized
+```json
+{
+  "error": "Missing or invalid bearer token"
+}
+```
+
+### 500 Internal Server Error
+```json
+{
+  "error": "Server error",
+  "detail": "Error message here"
+}
+```
+
+---
+
+## Performance Considerations
+
+- **In-memory filtering:** Currently uses LINQ with in-memory collections
+- **Large datasets:** May need optimization for > 10,000 users/media
+- **Caching:** Consider caching leaderboard for 5-10 minutes
+- **Database optimization:** Move sorting to database level for better performance
+
+---
+
+## Future Enhancements
+
+- [ ] Pagination (e.g., `?page=2&limit=10`)
+- [ ] Time-based leaderboards (weekly, monthly, all-time)
+- [ ] Genre-specific leaderboards
+- [ ] Configurable result limit
+- [ ] User rank lookup (e.g., "You are rank #42")

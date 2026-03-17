@@ -1,0 +1,159 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für Media - Equivalence Partitioning
+/// </summary>
+[TestFixture]
+public class MediaTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+    }
+
+    [Test]
+    public void CreateMedia_WithValidMovieType_CreatesSuccessfully()
+    {
+        // Arrange: Equivalence Class - "movie"
+        var media = new Media
+        {
+            Title = "Inception",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2010,
+            AgeRestriction = 13
+        };
+
+        // Act
+        var result = _store.CreateMedia(media);
+
+        // Assert
+        Assert.That(result.Id, Is.GreaterThan(0));
+        Assert.That(result.MediaType, Is.EqualTo("movie"));
+    }
+
+    [Test]
+    public void CreateMedia_WithValidSeriesType_CreatesSuccessfully()
+    {
+        // Arrange: Equivalence Class - "series"
+        var media = new Media
+        {
+            Title = "Breaking Bad",
+            MediaType = "series",
+            CreatorUserId = 1,
+            ReleaseYear = 2008,
+            AgeRestriction = 16
+        };
+
+        // Act
+        var result = _store.CreateMedia(media);
+
+        // Assert
+        Assert.That(result.Id, Is.GreaterThan(0));
+        Assert.That(result.MediaType, Is.EqualTo("series"));
+    }
+
+    [Test]
+    public void CreateMedia_WithValidGameType_CreatesSuccessfully()
+    {
+        // Arrange: Equivalence Class - "game"
+        var media = new Media
+        {
+            Title = "The Witcher 3",
+            MediaType = "game",
+            CreatorUserId = 1,
+            ReleaseYear = 2015,
+            AgeRestriction = 18
+        };
+
+        // Act
+        var result = _store.CreateMedia(media);
+
+        // Assert
+        Assert.That(result.Id, Is.GreaterThan(0));
+        Assert.That(result.MediaType, Is.EqualTo("game"));
+    }
+
+    [Test]
+    public void RecalculateMediaScore_WithNoRatings_SetsScoreToZero()
+    {
+        // Arrange: Media ohne Ratings
+        var media = new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        };
+        media = _store.CreateMedia(media);
+
+        // Act
+        _store.RecalculateMediaScore(media.Id);
+
+        // Assert
+        var updatedMedia = _store.GetMediaById(media.Id);
+        Assert.That(updatedMedia!.Score, Is.EqualTo(0.0));
+    }
+
+    [Test]
+    public void RecalculateMediaScore_WithOneRating_ReturnsExactStarValue()
+    {
+        // Arrange: Media mit einem Rating
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        var rating = new Rating
+        {
+            MediaId = media.Id,
+            UserId = 1,
+            Stars = 4
+        };
+        _store.CreateRating(rating);
+
+        // Act
+        _store.RecalculateMediaScore(media.Id);
+
+        // Assert
+        var updatedMedia = _store.GetMediaById(media.Id);
+        Assert.That(updatedMedia!.Score, Is.EqualTo(4.0));
+    }
+
+    [Test]
+    public void RecalculateMediaScore_WithMultipleRatings_ReturnsAverage()
+    {
+        // Arrange: Media mit mehreren Ratings
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        _store.CreateRating(new Rating { MediaId = media.Id, UserId = 1, Stars = 5 });
+        _store.CreateRating(new Rating { MediaId = media.Id, UserId = 2, Stars = 3 });
+        _store.CreateRating(new Rating { MediaId = media.Id, UserId = 3, Stars = 4 });
+
+        // Act
+        _store.RecalculateMediaScore(media.Id);
+
+        // Assert: Average = (5+3+4)/3 = 4.0
+        var updatedMedia = _store.GetMediaById(media.Id);
+        Assert.That(updatedMedia!.Score, Is.EqualTo(4.0));
+    }
+}

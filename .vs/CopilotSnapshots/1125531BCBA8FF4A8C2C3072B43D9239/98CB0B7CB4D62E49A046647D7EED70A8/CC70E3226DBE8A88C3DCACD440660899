@@ -1,0 +1,57 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für Recommendation System
+/// </summary>
+[TestFixture]
+public class RecommendationTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+    }
+
+    [Test]
+    public void GetRecommendations_FindsFavoriteGenre()
+    {
+        // Arrange
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var actionMovie = _store.CreateMedia(new Media
+        {
+            Title = "Action Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12,
+            Genres = new List<string> { "action" }
+        });
+
+        _store.CreateRating(new Rating { MediaId = actionMovie.Id, UserId = user.Id, Stars = 5 });
+
+        // Act - Favoriten-Genre ermitteln
+        var ratedMediaIds = _store.Ratings
+            .Where(r => r.UserId == user.Id)
+            .Select(r => r.MediaId)
+            .ToList();
+
+        var favGenre = _store.Media
+            .Where(m => ratedMediaIds.Contains(m.Id))
+            .SelectMany(m => m.Genres ?? new List<string>())
+            .GroupBy(g => g)
+            .OrderByDescending(g => g.Count())
+            .Select(g => g.Key)
+            .FirstOrDefault();
+
+        // Assert
+        Assert.That(favGenre, Is.EqualTo("action"));
+    }
+}

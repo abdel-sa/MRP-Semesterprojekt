@@ -1,0 +1,241 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für Recommendation System - White Box Testing
+/// </summary>
+[TestFixture]
+public class RecommendationTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+    }
+
+    [Test]
+    public void GetRecommendations_WithNoRatings_ReturnsTopRatedMedia()
+    {
+        // Arrange: User hat nichts bewertet
+        var user = new User { Id = 1, Username = "newuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var media1 = _store.CreateMedia(new Media { Title = "Movie 1", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2020, AgeRestriction = 12, Score = 4.5 });
+        var media2 = _store.CreateMedia(new Media { Title = "Movie 2", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2021, AgeRestriction = 16, Score = 3.8 });
+        var media3 = _store.CreateMedia(new Media { Title = "Movie 3", MediaType = "series", CreatorUserId = 1, ReleaseYear = 2022, AgeRestriction = 18, Score = 4.9 });
+
+        // Act: Empfehlungslogik simulieren (basierend auf RecommendationController)
+        var ratedMediaIds = _store.Ratings
+            .Where(r => r.UserId == user.Id)
+            .Select(r => r.MediaId)
+            .Distinct()
+            .ToList();
+
+        var recommendations = _store.Media
+            .Where(m => !ratedMediaIds.Contains(m.Id))
+            .OrderByDescending(m => m.Score)
+            .Take(5)
+            .ToList();
+
+        // Assert: Sollte nach Score sortiert sein
+        Assert.That(recommendations.Count, Is.EqualTo(3));
+        Assert.That(recommendations[0].Title, Is.EqualTo("Movie 3")); // Höchster Score
+        Assert.That(recommendations[0].Score, Is.EqualTo(4.9));
+    }
+
+    [Test]
+    public void GetRecommendations_WithRatings_ReturnsGenreBasedRecommendations()
+    {
+        // Arrange: User hat Action-Filme bewertet
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var actionMovie1 = _store.CreateMedia(new Media
+        {
+            Title = "Action Movie 1",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12,
+            Genres = new List<string> { "action", "thriller" },
+            Score = 4.2
+        });
+
+        var actionMovie2 = _store.CreateMedia(new Media
+        {
+            Title = "Action Movie 2",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2021,
+            AgeRestriction = 16,
+            Genres = new List<string> { "action", "adventure" },
+            Score = 4.7
+        });
+
+        var comedyMovie = _store.CreateMedia(new Media
+        {
+            Title = "Comedy Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2022,
+            AgeRestriction = 6,
+            Genres = new List<string> { "comedy" },
+            Score = 3.8
+        });
+
+        var horrorMovie = _store.CreateMedia(new Media
+        {
+            Title = "Horror Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2023,
+            AgeRestriction = 18,
+            Genres = new List<string> { "horror" },
+            Score = 4.0
+        });
+
+        // User bewertet Action-Filme
+        _store.CreateRating(new Rating { MediaId = actionMovie1.Id, UserId = user.Id, Stars = 5 });
+
+        // Act: Favoriten-Genre ermitteln
+        var ratedMediaIds = _store.Ratings
+            .Where(r => r.UserId == user.Id)
+            .Select(r => r.MediaId)
+            .Distinct()
+            .ToList();
+
+        var favGenre = _store.Media
+            .Where(m => ratedMediaIds.Contains(m.Id))
+            .SelectMany(m => m.Genres ?? new List<string>())
+            .GroupBy(g => g, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count())
+            .Select(g => g.Key)
+            .FirstOrDefault();
+
+        var recommendations = _store.Media
+            .Where(m => (m.Genres ?? new List<string>()).Contains(favGenre!, StringComparer.OrdinalIgnoreCase)
+                     && !ratedMediaIds.Contains(m.Id))
+            .OrderByDescending(m => m.Score)
+            .Take(5)
+            .ToList();
+
+        // Assert
+        Assert.That(favGenre, Is.EqualTo("action").IgnoreCase);
+        Assert.That(recommendations.Count, Is.EqualTo(1));
+        Assert.That(recommendations[0].Title, Is.EqualTo("Action Movie 2"));
+    }
+
+    [Test]
+    public void GetRecommendations_ExcludesAlreadyRatedMedia()
+    {
+        // Arrange
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var media1 = _store.CreateMedia(new Media
+        {
+            Title = "Movie 1",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12,
+            Genres = new List<string> { "action" },
+            Score = 4.5
+        });
+
+        var media2 = _store.CreateMedia(new Media
+        {
+            Title = "Movie 2",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2021,
+            AgeRestriction = 16,
+            Genres = new List<string> { "action" },
+            Score = 4.8
+        });
+
+        // User bewertet media1
+        _store.CreateRating(new Rating { MediaId = media1.Id, UserId = user.Id, Stars = 4 });
+
+        // Act
+        var ratedMediaIds = _store.Ratings
+            .Where(r => r.UserId == user.Id)
+            .Select(r => r.MediaId)
+            .Distinct()
+            .ToList();
+
+        var recommendations = _store.Media
+            .Where(m => !ratedMediaIds.Contains(m.Id))
+            .ToList();
+
+        // Assert: Nur media2 sollte empfohlen werden
+        Assert.That(recommendations.Count, Is.EqualTo(1));
+        Assert.That(recommendations[0].Id, Is.EqualTo(media2.Id));
+        Assert.That(ratedMediaIds, Contains.Item(media1.Id));
+    }
+
+    [Test]
+    public void GetRecommendations_WithMultipleGenres_SelectsMostFrequent()
+    {
+        // Arrange
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var media1 = _store.CreateMedia(new Media
+        {
+            Title = "Action 1",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12,
+            Genres = new List<string> { "action", "sci-fi" }
+        });
+
+        var media2 = _store.CreateMedia(new Media
+        {
+            Title = "Action 2",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2021,
+            AgeRestriction = 16,
+            Genres = new List<string> { "action", "thriller" }
+        });
+
+        var media3 = _store.CreateMedia(new Media
+        {
+            Title = "Drama",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2022,
+            AgeRestriction = 18,
+            Genres = new List<string> { "drama" }
+        });
+
+        // User bewertet 2x Action, 1x Drama
+        _store.CreateRating(new Rating { MediaId = media1.Id, UserId = user.Id, Stars = 5 });
+        _store.CreateRating(new Rating { MediaId = media2.Id, UserId = user.Id, Stars = 4 });
+        _store.CreateRating(new Rating { MediaId = media3.Id, UserId = user.Id, Stars = 3 });
+
+        // Act: Favoriten-Genre ermitteln
+        var ratedMediaIds = _store.Ratings
+            .Where(r => r.UserId == user.Id)
+            .Select(r => r.MediaId)
+            .ToList();
+
+        var favGenre = _store.Media
+            .Where(m => ratedMediaIds.Contains(m.Id))
+            .SelectMany(m => m.Genres ?? new List<string>())
+            .GroupBy(g => g, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count())
+            .Select(g => g.Key)
+            .FirstOrDefault();
+
+        // Assert: "action" sollte am häufigsten sein (2x)
+        Assert.That(favGenre, Is.EqualTo("action").IgnoreCase);
+    }
+}

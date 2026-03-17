@@ -1,0 +1,55 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für Media Score Calculation - Equivalence Partitioning
+/// </summary>
+[TestFixture]
+public class MediaTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+    }
+
+    [Test]
+    public void RecalculateMediaScore_WithMultipleRatings_ReturnsCorrectAverage()
+    {
+        // Arrange: Media mit mehreren Ratings (Equivalence Classes: 0, 1, mehrere Ratings)
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        // Act: Verschiedene Rating-Szenarien
+        // Szenario 1: Keine Ratings → Score = 0
+        _store.RecalculateMediaScore(media.Id);
+        var scoreNoRatings = _store.GetMediaById(media.Id)!.Score;
+
+        // Szenario 2: Ein Rating → Score = exakter Wert
+        _store.CreateRating(new Rating { MediaId = media.Id, UserId = 1, Stars = 4 });
+        _store.RecalculateMediaScore(media.Id);
+        var scoreOneRating = _store.GetMediaById(media.Id)!.Score;
+
+        // Szenario 3: Mehrere Ratings → Score = Durchschnitt
+        _store.CreateRating(new Rating { MediaId = media.Id, UserId = 2, Stars = 5 });
+        _store.CreateRating(new Rating { MediaId = media.Id, UserId = 3, Stars = 3 });
+        _store.RecalculateMediaScore(media.Id);
+        var scoreMultipleRatings = _store.GetMediaById(media.Id)!.Score;
+
+        // Assert
+        Assert.That(scoreNoRatings, Is.EqualTo(0.0), "Keine Ratings sollten Score 0 ergeben");
+        Assert.That(scoreOneRating, Is.EqualTo(4.0), "Ein Rating sollte exakten Wert ergeben");
+        Assert.That(scoreMultipleRatings, Is.EqualTo(4.0), "Durchschnitt von 4,5,3 sollte 4.0 sein");
+    }
+}

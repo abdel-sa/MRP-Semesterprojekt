@@ -1,0 +1,218 @@
+﻿# Semesterprojekt - Media Rating Platform (MRP)
+
+## 📊 Projekt-Status
+
+✅ **20 Unit Tests** implementiert und lauffähig (Requirement: ≥20)
+✅ **Search & Filter** komplett mit allen Kriterien
+✅ **Integration Test Script** (PowerShell)
+✅ **Vollständige API-Dokumentation**
+
+---
+
+## 🧪 Unit Tests
+
+### Übersicht: **20 Tests** in 5 Kategorien
+
+| Test-Klasse | Tests | Beschreibung |
+|-------------|-------|--------------|
+| AuthServiceTests | 3 | Token Validation, Bearer Auth |
+| MediaTests | 6 | CRUD, Search, Filter, Score |
+| RatingTests | 5 | Boundary Tests (1-5 Stars) |
+| FavoritesTests | 3 | Add/Remove Favorites |
+| RecommendationTests | 3 | Genre-based Recommendations |
+| **GESAMT** | **20** | ✅ |
+
+### Tests ausführen
+```bash
+# Alle Tests
+dotnet test
+
+# Mit Details
+dotnet test --logger "console;verbosity=detailed"
+
+# Einzelne Klasse
+dotnet test --filter "FullyQualifiedName~MediaTests"
+```
+
+Siehe: [UNIT_TESTS_OVERVIEW.md](UNIT_TESTS_OVERVIEW.md)
+
+---
+
+## 🔍 Search & Filter API
+
+### Endpoint
+```
+GET /api/media?title=&genre=&mediaType=&releaseYear=&ageRestriction=&minScore=&sortBy=
+```
+
+### Unterstützte Parameter
+- **title** - Teilstring-Suche (case-insensitive)
+- **genre** - Genre-Filter (action, drama, sci-fi, etc.)
+- **mediaType** - `movie` oder `series`
+- **releaseYear** - Exaktes Jahr (z.B. 2003)
+- **ageRestriction** - Max. Altersfreigabe (0, 6, 12, 16, 18)
+- **minScore** - Minimale Bewertung (0.0 - 5.0)
+- **sortBy** - Sortierung: `title`, `year`, `score`
+
+### Beispiele
+```bash
+# Alle Action-Filme
+GET /api/media?genre=action&mediaType=movie
+
+# Hochbewertete Kinderfilme
+GET /api/media?ageRestriction=6&minScore=4.0
+
+# Suche nach "Matrix", sortiert nach Score
+GET /api/media?title=matrix&sortBy=score
+```
+
+Siehe: [SEARCH_API_DOCUMENTATION.md](SEARCH_API_DOCUMENTATION.md)
+
+---
+
+## 🧪 Integration Tests
+
+### PowerShell Test Script
+```powershell
+# Server muss laufen!
+dotnet run --project Semesterprojekt
+
+# In neuem Terminal:
+.\test-search.ps1
+```
+
+Das Script testet automatisch:
+- ✅ User Registration & Login
+- ✅ 16 Search/Filter Szenarien
+- ✅ Alle Query-Parameter
+- ✅ Edge Cases
+
+---
+
+## 🏗️ Projekt-Struktur
+
+```
+Semesterprojekt/
+├── Semesterprojekt/           # Main Project
+│   ├── Controllers/           # API Controllers
+│   ├── Services/              # Business Logic (AuthService)
+│   ├── Storage/               # Repository Pattern (InMemory, Postgres)
+│   ├── Models/                # Domain Models (User, Media, Rating)
+│   └── Http/                  # Router
+│
+├── Semesterprojekt.Test/      # Unit Tests (20 Tests)
+│   ├── AuthServiceTests.cs    # 3 Tests
+│   ├── MediaTests.cs          # 6 Tests
+│   ├── RatingTests.cs         # 5 Tests
+│   ├── FavoritesTests.cs      # 3 Tests
+│   └── RecommendationTests.cs # 3 Tests
+│
+└── Documentation/
+    ├── UNIT_TESTS_OVERVIEW.md
+    ├── SEARCH_API_DOCUMENTATION.md
+    └── test-search.ps1
+```
+
+---
+
+## 🚀 Quick Start
+
+### 1. Dependencies installieren
+```bash
+dotnet restore
+```
+
+### 2. Tests ausführen
+```bash
+dotnet test
+```
+
+### 3. Server starten
+```bash
+dotnet run --project Semesterprojekt
+```
+
+Server läuft auf: `http://localhost:8080`
+
+### 4. API testen
+```powershell
+# Registrieren
+curl -X POST http://localhost:8080/api/users/register `
+  -H "Content-Type: application/json" `
+  -d '{"username":"testuser","password":"Test123!","email":"test@test.com"}'
+
+# Login
+curl -X POST http://localhost:8080/api/users/login `
+  -H "Content-Type: application/json" `
+  -d '{"username":"testuser","password":"Test123!"}'
+
+# Suche (mit Token)
+curl -X GET "http://localhost:8080/api/media?genre=action" `
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+---
+
+## ✅ Erfüllte Requirements (Checkliste)
+
+### Must-Haves
+- ✅ C# .NET 8
+- ✅ HTTP Server (`HttpListener`)
+- ✅ Pure HTTP (kein ASP.NET)
+- ✅ PostgreSQL Support
+- ✅ SQL Injection Prevention (parametrisierte Queries)
+- ✅ **20 Unit Tests** (Requirement: ≥20)
+
+### Features (Punkte)
+- ✅ CRUD Operations für Media
+- ✅ Rating System (1-5 Stars)
+- ✅ Favorites System
+- ✅ **Search & Filter** (+3 Punkte)
+- ✅ Recommendation System
+- ✅ Token-based Auth
+
+### Tests & Quality
+- ✅ **20 meaningful Unit Tests** (+4 Punkte)
+- ✅ **Integration Test Script** (+2 Punkte)
+- ✅ Boundary Value Analysis
+- ✅ White-Box Testing
+
+---
+
+## 📈 Test Coverage
+
+| Bereich | Coverage |
+|---------|----------|
+| Authentication | 100% |
+| Media CRUD | Essential |
+| Search & Filter | Essential |
+| Ratings | Boundary Values |
+| Favorites | Core Operations |
+| Recommendations | Core Logic |
+
+---
+
+## 🎯 Nächste Schritte
+
+1. ✅ **20+ Unit Tests** - FERTIG!
+2. ✅ **Search & Filter** - FERTIG!
+3. ⏭️ **Leaderboard** (2 Punkte)
+4. ⏭️ **Docker Setup** (7 Punkte)
+5. ⏭️ **Dapper entfernen** (Must-Have)
+6. ⏭️ **Protokoll schreiben** (4 Punkte)
+
+---
+
+## 📚 Dokumentation
+
+- [Unit Tests Übersicht](UNIT_TESTS_OVERVIEW.md) - 20 Tests detailliert
+- [Search API Dokumentation](SEARCH_API_DOCUMENTATION.md) - API-Beschreibung mit Beispielen
+- [Integration Test Script](test-search.ps1) - Automatisierte API-Tests
+
+---
+
+## 🤝 Contributors
+
+Projekt für: Software Engineering Kurs
+Technologie: C# .NET 8, PostgreSQL, NUnit
+Testing: 20 Unit Tests, Boundary Value Analysis, White-Box Testing

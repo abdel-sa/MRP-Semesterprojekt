@@ -1,0 +1,50 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für Favorites - Black Box Testing (Idempotenz)
+/// </summary>
+[TestFixture]
+public class FavoritesTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+    }
+
+    [Test]
+    public void AddFavorite_MultipleTimes_IsIdempotent()
+    {
+        // Arrange
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        // Act: Add favorite mehrmals (Black Box Test - nur Verhalten prüfen)
+        _store.AddFavorite(user.Id, media.Id);
+        _store.AddFavorite(user.Id, media.Id);
+        _store.AddFavorite(user.Id, media.Id);
+
+        // Assert: HashSet verhindert Duplikate (idempotente Operation)
+        var count = _store.Favorites.Count(f => f.userId == user.Id && f.mediaId == media.Id);
+        Assert.That(count, Is.EqualTo(1), "AddFavorite sollte idempotent sein (keine Duplikate)");
+
+        // Cleanup: Remove sollte ebenfalls funktionieren
+        _store.RemoveFavorite(user.Id, media.Id);
+        Assert.That(_store.Favorites.Contains((user.Id, media.Id)), Is.False, "RemoveFavorite sollte erfolgreich sein");
+    }
+}

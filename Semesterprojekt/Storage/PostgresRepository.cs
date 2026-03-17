@@ -9,17 +9,22 @@ public class PostgresRepository : IMrpRepository
 {
     private readonly string _connectionString;
 
+    // Initialisiere Repository mit PostgreSQL Connection-String
     public PostgresRepository(string connectionString)
     {
         _connectionString = connectionString;
     }
 
-    // NOTE: For compatibility, we provide in-memory views of lists but prefer DB operations for add/get
+    // Lädt alle Benutzer aus DB und gebe als List zurück
     public List<User> Users => GetAllUsers().ToList();
+    // Lädt alle Medien aus DB und gebe als List zurück
     public List<Media> Media => GetAllMedia().ToList();
+    // Lädt alle Bewertungen aus DB und gebe als List zurück
     public List<Rating> Ratings => GetAllRatings().ToList();
+    // Lädt alle Favoriten aus DB und gebe als HashSet zurück
     public HashSet<(int userId, int mediaId)> Favorites => GetAllFavorites().ToHashSet();
 
+    // In-Memory Cache für Tokens
     public ConcurrentDictionary<string, Token> Tokens { get; } = new();
 
     public int NextUserId() => throw new NotSupportedException("Use AddUser to persist to DB");
@@ -28,6 +33,7 @@ public class PostgresRepository : IMrpRepository
 
     // ========== USER OPERATIONS ==========
 
+    // Füge neuen Benutzer zu DB hinzu und gebe mit generierter ID zurück
     public User AddUser(User user)
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -40,11 +46,12 @@ public class PostgresRepository : IMrpRepository
         cmd.Parameters.AddWithValue("@password_hash", user.PasswordHash);
         cmd.Parameters.AddWithValue("@email", user.Email ?? (object)DBNull.Value);
 
-        var id = cmd.ExecuteScalar();
+        var id = cmd.ExecuteScalar(); // Hole generierte ID von DB
         user.Id = Convert.ToInt32(id);
         return user;
     }
 
+    // Suche Benutzer in DB nach Username
     public User? GetUserByUsername(string username)
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -56,8 +63,9 @@ public class PostgresRepository : IMrpRepository
         cmd.Parameters.AddWithValue("@username", username);
 
         using var reader = cmd.ExecuteReader();
-        if (!reader.Read()) return null;
+        if (!reader.Read()) return null; // Nicht gefunden
 
+        // Erstelle User-Objekt aus DB-Zeile
         return new User
         {
             Id = reader.GetInt32(0),
@@ -69,9 +77,10 @@ public class PostgresRepository : IMrpRepository
 
     // ========== TOKEN OPERATIONS ==========
 
+    // Generiere neuen Token für Benutzer und speichere in DB
     public Token IssueToken(User user)
     {
-        var value = $"{user.Username}-{Guid.NewGuid()}";
+        var value = $"{user.Username}-{Guid.NewGuid()}"; // Erstelle eindeutigen Token
         var t = new Token { Value = value, UserId = user.Id };
 
         using var conn = new NpgsqlConnection(_connectionString);
@@ -84,13 +93,14 @@ public class PostgresRepository : IMrpRepository
         cmd.Parameters.AddWithValue("@user_id", t.UserId);
         cmd.ExecuteNonQuery();
 
-        Tokens[value] = t;
+        Tokens[value] = t; // Cache Token in Memory
         return t;
     }
 
+    // Suche Token in Cache oder DB
     public bool TryGetToken(string value, out Token? token)
     {
-        if (Tokens.TryGetValue(value, out token)) return true;
+        if (Tokens.TryGetValue(value, out token)) return true; // Token im Cache gefunden
 
         using var conn = new NpgsqlConnection(_connectionString);
         conn.Open();
@@ -104,9 +114,10 @@ public class PostgresRepository : IMrpRepository
         if (!reader.Read())
         {
             token = null;
-            return false;
+            return false; // Token nicht in DB gefunden
         }
 
+        // Erstelle Token-Objekt aus DB-Zeile und cache ihn
         token = new Token
         {
             Value = reader.GetString(0),
@@ -114,12 +125,13 @@ public class PostgresRepository : IMrpRepository
             IssuedAt = reader.GetDateTime(2)
         };
 
-        Tokens[value] = token;
+        Tokens[value] = token; // Speichere in Cache für zukünftige Zugriffe
         return true;
     }
 
     // ========== MEDIA OPERATIONS ==========
 
+    // Erstelle neues Medium in DB und gebe mit generierter ID zurück
     public Media CreateMedia(Media media)
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -137,14 +149,15 @@ public class PostgresRepository : IMrpRepository
         cmd.Parameters.AddWithValue("@media_type", media.MediaType);
         cmd.Parameters.AddWithValue("@release_year", media.ReleaseYear);
         cmd.Parameters.AddWithValue("@age_restriction", media.AgeRestriction);
-        cmd.Parameters.AddWithValue("@genres", NpgsqlDbType.Array | NpgsqlDbType.Text, media.Genres?.ToArray() ?? Array.Empty<string>());
+        cmd.Parameters.AddWithValue("@genres", NpgsqlDbType.Array | NpgsqlDbType.Text, media.Genres?.ToArray() ?? Array.Empty<string>()); // Genres als PostgreSQL Array
         cmd.Parameters.AddWithValue("@score", media.Score);
 
-        var id = cmd.ExecuteScalar();
+        var id = cmd.ExecuteScalar(); // Hole generierte ID von DB
         media.Id = Convert.ToInt32(id);
         return media;
     }
 
+    // Suche Medium in DB nach ID
     public Media? GetMediaById(int id)
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -157,8 +170,9 @@ public class PostgresRepository : IMrpRepository
         cmd.Parameters.AddWithValue("@id", id);
 
         using var reader = cmd.ExecuteReader();
-        if (!reader.Read()) return null;
+        if (!reader.Read()) return null; // Nicht gefunden
 
+        // Erstelle Media-Objekt aus DB-Zeile
         return new Media
         {
             Id = reader.GetInt32(0),
@@ -173,6 +187,7 @@ public class PostgresRepository : IMrpRepository
         };
     }
 
+    // Aktualisiere Medium in DB
     public bool UpdateMedia(Media media)
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -190,41 +205,42 @@ public class PostgresRepository : IMrpRepository
         cmd.Parameters.AddWithValue("@release_year", media.ReleaseYear);
         cmd.Parameters.AddWithValue("@age_restriction", media.AgeRestriction);
         cmd.Parameters.AddWithValue("@genres", NpgsqlDbType.Array | NpgsqlDbType.Text, media.Genres?.ToArray() ?? Array.Empty<string>());
-        cmd.Parameters.AddWithValue("@score", media.Score);
         cmd.Parameters.AddWithValue("@id", media.Id);
 
-        return cmd.ExecuteNonQuery() > 0;
+        return cmd.ExecuteNonQuery() > 0; // Gebe true zurück wenn Update erfolgreich
     }
 
+    // Lösche Medium und alle zugehörigen Daten (Favoriten, Bewertungen)
     public bool DeleteMedia(int id)
     {
         using var conn = new NpgsqlConnection(_connectionString);
         conn.Open();
 
-        // Delete related favorites
+        // Lösche zuerst alle Favoriten für dieses Medium
         using (var cmd = new NpgsqlCommand("DELETE FROM favorites WHERE media_id = @id", conn))
         {
             cmd.Parameters.AddWithValue("@id", id);
             cmd.ExecuteNonQuery();
         }
 
-        // Delete related ratings
+        // Lösche alle Bewertungen für dieses Medium
         using (var cmd = new NpgsqlCommand("DELETE FROM ratings WHERE media_id = @id", conn))
         {
             cmd.Parameters.AddWithValue("@id", id);
             cmd.ExecuteNonQuery();
         }
 
-        // Delete media
+        // Lösche das Medium selbst
         using (var cmd = new NpgsqlCommand("DELETE FROM media WHERE id = @id", conn))
         {
             cmd.Parameters.AddWithValue("@id", id);
-            return cmd.ExecuteNonQuery() > 0;
+            return cmd.ExecuteNonQuery() > 0; // Gebe true zurück wenn Löschung erfolgreich
         }
     }
 
     // ========== RATING OPERATIONS ==========
 
+    // Erstelle neue Bewertung in DB und gebe mit generierter ID zurück
     public Rating CreateRating(Rating rating)
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -244,13 +260,14 @@ public class PostgresRepository : IMrpRepository
         cmd.Parameters.AddWithValue("@created_at", rating.CreatedAt);
         cmd.Parameters.AddWithValue("@updated_at", rating.UpdatedAt ?? (object)DBNull.Value);
 
-        var id = cmd.ExecuteScalar();
+        var id = cmd.ExecuteScalar(); // Hole generierte ID von DB
         rating.Id = Convert.ToInt32(id);
         
-        RecalculateMediaScore(rating.MediaId);
+        RecalculateMediaScore(rating.MediaId); // Neu-Berechne Media-Score
         return rating;
     }
 
+    // Suche Bewertung in DB nach ID
     public Rating? GetRatingById(int id)
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -263,8 +280,9 @@ public class PostgresRepository : IMrpRepository
         cmd.Parameters.AddWithValue("@id", id);
 
         using var reader = cmd.ExecuteReader();
-        if (!reader.Read()) return null;
+        if (!reader.Read()) return null; // Nicht gefunden
 
+        // Erstelle Rating-Objekt aus DB-Zeile
         return new Rating
         {
             Id = reader.GetInt32(0),
@@ -278,6 +296,7 @@ public class PostgresRepository : IMrpRepository
         };
     }
 
+    // Aktualisiere Bewertung in DB und neu-berechne Media-Score
     public bool UpdateRating(Rating rating)
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -294,16 +313,17 @@ public class PostgresRepository : IMrpRepository
         cmd.Parameters.AddWithValue("@updated_at", rating.UpdatedAt ?? (object)DBNull.Value);
         cmd.Parameters.AddWithValue("@id", rating.Id);
 
-        var result = cmd.ExecuteNonQuery() > 0;
+        var result = cmd.ExecuteNonQuery() > 0; // Gebe true zurück wenn Update erfolgreich
         if (result)
         {
-            RecalculateMediaScore(rating.MediaId);
+            RecalculateMediaScore(rating.MediaId); // Neu-Berechne Media-Score nach Update
         }
         return result;
     }
 
     // ========== FAVORITE OPERATIONS ==========
 
+    // Füge Favorit hinzu oder ignoriere wenn bereits vorhanden
     public void AddFavorite(int userId, int mediaId)
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -317,6 +337,7 @@ public class PostgresRepository : IMrpRepository
         cmd.ExecuteNonQuery();
     }
 
+    // Lösche einen Favorit
     public void RemoveFavorite(int userId, int mediaId)
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -330,6 +351,7 @@ public class PostgresRepository : IMrpRepository
         cmd.ExecuteNonQuery();
     }
 
+    // Lösche alle Favoriten für ein bestimmtes Medium
     public void RemoveFavoritesByMedia(int mediaId)
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -344,12 +366,13 @@ public class PostgresRepository : IMrpRepository
 
     // ========== MISC ==========
 
+    // Berechne durchschnittliche Sternebewertung und aktualisiere Media-Score
     public void RecalculateMediaScore(int mediaId)
     {
         using var conn = new NpgsqlConnection(_connectionString);
         conn.Open();
         
-        // Get average score
+        // Berechne Durchschnitt aller Sternebewertungen für dieses Medium
         using var cmdAvg = new NpgsqlCommand(
             "SELECT AVG(stars) FROM ratings WHERE media_id = @media_id",
             conn
@@ -357,9 +380,9 @@ public class PostgresRepository : IMrpRepository
         cmdAvg.Parameters.AddWithValue("@media_id", mediaId);
         
         var avgResult = cmdAvg.ExecuteScalar();
-        var score = avgResult == DBNull.Value ? 0.0 : Math.Round(Convert.ToDouble(avgResult), 2);
+        var score = avgResult == DBNull.Value ? 0.0 : Math.Round(Convert.ToDouble(avgResult), 2); // 0.0 wenn keine Bewertungen
 
-        // Update media score
+        // Speichere neue Score in DB
         using var cmdUpdate = new NpgsqlCommand(
             "UPDATE media SET score = @score WHERE id = @media_id",
             conn
@@ -371,6 +394,7 @@ public class PostgresRepository : IMrpRepository
 
     // ========== PRIVATE HELPER METHODS ==========
 
+    // Lade alle Benutzer aus DB mit yield return
     private IEnumerable<User> GetAllUsers()
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -381,7 +405,7 @@ public class PostgresRepository : IMrpRepository
         );
         using var reader = cmd.ExecuteReader();
         
-        while (reader.Read())
+        while (reader.Read()) // Iteriere über alle Zeilen
         {
             yield return new User
             {
@@ -393,6 +417,7 @@ public class PostgresRepository : IMrpRepository
         }
     }
 
+    // Lade alle Medien aus DB mit yield return
     private IEnumerable<Media> GetAllMedia()
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -404,7 +429,7 @@ public class PostgresRepository : IMrpRepository
         );
         using var reader = cmd.ExecuteReader();
         
-        while (reader.Read())
+        while (reader.Read()) // Iteriere über alle Zeilen
         {
             yield return new Media
             {
@@ -421,6 +446,7 @@ public class PostgresRepository : IMrpRepository
         }
     }
 
+    // Lade alle Bewertungen aus DB mit yield return
     private IEnumerable<Rating> GetAllRatings()
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -432,7 +458,7 @@ public class PostgresRepository : IMrpRepository
         );
         using var reader = cmd.ExecuteReader();
         
-        while (reader.Read())
+        while (reader.Read()) // Iteriere über alle Zeilen
         {
             yield return new Rating
             {
@@ -448,6 +474,7 @@ public class PostgresRepository : IMrpRepository
         }
     }
 
+    // Lade alle Favoriten aus DB mit yield return
     private IEnumerable<(int userId, int mediaId)> GetAllFavorites()
     {
         using var conn = new NpgsqlConnection(_connectionString);
@@ -458,7 +485,7 @@ public class PostgresRepository : IMrpRepository
         );
         using var reader = cmd.ExecuteReader();
         
-        while (reader.Read())
+        while (reader.Read()) // Iteriere über alle Zeilen
         {
             yield return (reader.GetInt32(0), reader.GetInt32(1));
         }

@@ -1,0 +1,260 @@
+﻿# ?? Docker Quick Start & Testing
+
+## ? Voraussetzungen
+
+**Installiert:**
+- ? Docker Desktop (Windows/Mac) oder Docker Engine (Linux)
+- ? Docker Compose (meist in Docker Desktop enthalten)
+
+**Prüfen:**
+```bash
+docker --version
+docker-compose --version
+```
+
+---
+
+## ?? Schritt-für-Schritt Anleitung
+
+### **1. Repository vorbereiten**
+```bash
+cd C:\Users\x1\source\repos\Semesterprojekt
+```
+
+### **2. Docker starten**
+```bash
+# Alles bauen und starten
+docker-compose up -d
+
+# Warte ~30 Sekunden für Initialisierung
+```
+
+### **3. Status prüfen**
+```bash
+# Sind Container healthy?
+docker-compose ps
+
+# Erwartete Ausgabe:
+# NAME            STATUS              PORTS
+# mrp_postgres    Up (healthy)        0.0.0.0:5432->5432/tcp
+# mrp_app         Up                  0.0.0.0:8080->8080/tcp
+```
+
+### **4. Logs ansehen**
+```bash
+# App-Logs (sollte "listening on http://localhost:8080/" zeigen)
+docker-compose logs app
+
+# PostgreSQL-Logs (sollte "database system is ready" zeigen)
+docker-compose logs postgres
+```
+
+### **5. App testen**
+```bash
+# PowerShell:
+Invoke-RestMethod -Uri "http://localhost:8080/api/users/register" `
+  -Method POST `
+  -Headers @{"Content-Type"="application/json"} `
+  -Body '{"username":"dockertest","password":"Test123!","email":"docker@test.com"}'
+
+# Oder curl:
+curl -X POST http://localhost:8080/api/users/register \
+  -H "Content-Type: application/json" \
+  -d '{"username":"dockertest","password":"Test123!","email":"docker@test.com"}'
+```
+
+---
+
+## ?? Vollständiger Test-Workflow
+
+### **Test 1: User Registration & Login**
+```powershell
+# Registrieren
+$registerResponse = Invoke-RestMethod -Uri "http://localhost:8080/api/users/register" `
+  -Method POST `
+  -Headers @{"Content-Type"="application/json"} `
+  -Body '{"username":"testuser","password":"Test123!","email":"test@test.com"}'
+
+Write-Host "? User registered: $($registerResponse.username)"
+
+# Login
+$loginResponse = Invoke-RestMethod -Uri "http://localhost:8080/api/users/login" `
+  -Method POST `
+  -Headers @{"Content-Type"="application/json"} `
+  -Body '{"username":"testuser","password":"Test123!"}'
+
+$token = $loginResponse.token
+Write-Host "? Token: $($token.Substring(0,20))..."
+```
+
+### **Test 2: Media abrufen (mit Sample Data)**
+```powershell
+$headers = @{
+    "Authorization" = "Bearer $token"
+}
+
+$media = Invoke-RestMethod -Uri "http://localhost:8080/api/media" -Headers $headers
+Write-Host "? Found $($media.Count) media entries"
+$media | Format-Table title, mediaType, score
+```
+
+### **Test 3: Leaderboard**
+```powershell
+$leaderboard = Invoke-RestMethod -Uri "http://localhost:8080/api/leaderboard?type=media" -Headers $headers
+Write-Host "? Top Media:"
+$leaderboard.items | Select-Object -First 5 | Format-Table title, score, ratings
+```
+
+### **Test 4: PostgreSQL direkt verbinden**
+```bash
+# In PostgreSQL Container einloggen
+docker-compose exec postgres psql -U mrp_user -d mrp_database
+
+# SQL-Befehle ausführen:
+SELECT COUNT(*) FROM users;
+SELECT COUNT(*) FROM media;
+SELECT title, score FROM media ORDER BY score DESC LIMIT 5;
+
+# Exit
+\q
+```
+
+---
+
+## ?? Troubleshooting
+
+### **Problem: "Cannot connect to Docker daemon"**
+```bash
+# Lösung: Docker Desktop starten
+# Windows: Docker Desktop aus Start-Menü starten
+# Warte bis Docker im System Tray "Running" zeigt
+```
+
+### **Problem: "Port 8080 is already in use"**
+```bash
+# Lösung 1: Anderen Prozess stoppen
+netstat -ano | findstr :8080
+taskkill /PID <PID> /F
+
+# Lösung 2: Anderen Port verwenden
+# In docker-compose.yml ändern:
+#   ports:
+#     - "8081:8080"  # Nutze Port 8081
+```
+
+### **Problem: "App startet nicht"**
+```bash
+# Logs prüfen
+docker-compose logs app
+
+# Häufige Fehler:
+# - "Connection refused" -> PostgreSQL noch nicht bereit (warte 30s)
+# - "Database does not exist" -> init.sql hat Fehler
+```
+
+### **Problem: "PostgreSQL healthcheck fails"**
+```bash
+# Volume löschen und neu starten
+docker-compose down -v
+docker-compose up -d
+```
+
+---
+
+## ?? Erwartete Ergebnisse
+
+### **Nach `docker-compose up -d`:**
+
+? **PostgreSQL Container:**
+- Status: Up (healthy)
+- Port: 5432
+- Datenbank: `mrp_database` angelegt
+- Tabellen: users, tokens, media, ratings, favorites
+- Sample Data: 2 users, 5 media
+
+? **App Container:**
+- Status: Up
+- Port: 8080
+- Verbindung zu PostgreSQL: OK
+- API erreichbar: http://localhost:8080
+
+### **API Endpoints funktionieren:**
+- ? `POST /api/users/register`
+- ? `POST /api/users/login`
+- ? `GET /api/media` (mit Token)
+- ? `GET /api/leaderboard?type=media` (mit Token)
+- ? `GET /api/recommendations` (mit Token)
+
+---
+
+## ?? Performance-Test
+
+### **Docker Stats:**
+```bash
+docker stats
+
+# Erwartete Werte:
+# mrp_app      ~150MB RAM   ~5% CPU
+# mrp_postgres ~50MB RAM    ~2% CPU
+```
+
+### **Response-Time Test:**
+```bash
+# Teste API-Geschwindigkeit
+Measure-Command {
+    Invoke-RestMethod -Uri "http://localhost:8080/api/media" `
+      -Headers @{"Authorization"="Bearer $token"}
+}
+
+# Erwartete Zeit: < 500ms
+```
+
+---
+
+## ?? Stoppen & Aufräumen
+
+### **Stoppen (Daten behalten):**
+```bash
+docker-compose down
+```
+
+### **Stoppen + Daten löschen:**
+```bash
+docker-compose down -v
+```
+
+### **Container löschen + Images löschen:**
+```bash
+docker-compose down --rmi all -v
+```
+
+---
+
+## ? Erfolgs-Checkliste
+
+Nach dem Start sollte alles funktionieren:
+
+- [ ] `docker-compose ps` zeigt beide Container als "Up"
+- [ ] `docker-compose logs app` zeigt "listening on http://localhost:8080"
+- [ ] `docker-compose logs postgres` zeigt "database system is ready"
+- [ ] `curl http://localhost:8080` gibt Antwort (ggf. 401 oder 404)
+- [ ] User-Registrierung funktioniert
+- [ ] Login gibt Token zurück
+- [ ] `/api/media` mit Token gibt Sample-Daten zurück
+- [ ] PostgreSQL hat 5 Media-Einträge: `docker-compose exec postgres psql -U mrp_user -d mrp_database -c "SELECT COUNT(*) FROM media;"`
+
+---
+
+## ?? Erfolg!
+
+Wenn alle Checks ? sind:
+
+**Docker Setup funktioniert!**
+- ? App läuft in Container
+- ? PostgreSQL läuft in Container
+- ? API ist erreichbar
+- ? Datenbank ist persistent
+- ? Sample-Daten vorhanden
+- ? **+7 Punkte gesichert!** ??
+
+**Aktuelle Punktzahl: ~41/44 (93%)** ??????

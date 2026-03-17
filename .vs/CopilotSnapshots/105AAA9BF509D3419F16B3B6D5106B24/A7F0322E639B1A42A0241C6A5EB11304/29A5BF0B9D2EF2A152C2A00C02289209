@@ -1,0 +1,28 @@
+﻿using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Services
+{
+    public class AuthService
+    {
+        private readonly InMemoryStore _store;
+
+        public AuthService(InMemoryStore store)
+        {
+            _store = store;
+        }
+
+        public User? ValidateBearer(string? authHeader)
+        {
+            if (string.IsNullOrWhiteSpace(authHeader)) return null;
+            if (!authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+
+            var value = authHeader.Substring("Bearer ".Length).Trim();
+
+            if (!_store.Tokens.TryGetValue(value, out var token))
+                return null;
+
+            return _store.Users.FirstOrDefault(u => u.Id == token.UserId);
+        }
+    }
+}

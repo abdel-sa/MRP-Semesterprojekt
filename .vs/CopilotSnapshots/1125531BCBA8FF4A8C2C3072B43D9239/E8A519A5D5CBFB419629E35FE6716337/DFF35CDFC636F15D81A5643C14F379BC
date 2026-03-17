@@ -1,0 +1,61 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+using Semesterprojekt.Services;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für AuthService - Boundary Value Analysis
+/// </summary>
+[TestFixture]
+public class AuthServiceTests
+{
+    private IMrpRepository _store = null!;
+    private AuthService _authService = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        // Arrange: Test-Repository und AuthService initialisieren
+        _store = new InMemoryStore();
+        _authService = new AuthService(_store);
+    }
+
+    [Test]
+    public void ValidateBearer_WithNullOrEmptyAuthHeader_ReturnsNull()
+    {
+        // Arrange: Boundary Case - null/empty input
+        string? authHeaderNull = null;
+        string authHeaderEmpty = "";
+        string authHeaderWhitespace = "   ";
+
+        // Act
+        var resultNull = _authService.ValidateBearer(authHeaderNull);
+        var resultEmpty = _authService.ValidateBearer(authHeaderEmpty);
+        var resultWhitespace = _authService.ValidateBearer(authHeaderWhitespace);
+
+        // Assert
+        Assert.That(resultNull, Is.Null);
+        Assert.That(resultEmpty, Is.Null);
+        Assert.That(resultWhitespace, Is.Null);
+    }
+
+    [Test]
+    public void ValidateBearer_WithValidToken_ReturnsUser()
+    {
+        // Arrange: Gültiger User und Token
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash123" };
+        _store.Users.Add(user);
+        var token = _store.IssueToken(user);
+        string authHeader = $"Bearer {token.Value}";
+
+        // Act
+        var result = _authService.ValidateBearer(authHeader);
+
+        // Assert
+        Assert.That(result, Is.Not.Null);
+        Assert.That(result!.Id, Is.EqualTo(user.Id));
+        Assert.That(result.Username, Is.EqualTo(user.Username));
+    }
+}

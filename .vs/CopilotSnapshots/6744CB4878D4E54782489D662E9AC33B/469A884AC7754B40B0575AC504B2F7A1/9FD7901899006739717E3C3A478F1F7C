@@ -1,0 +1,229 @@
+﻿# Media Search & Filter API Documentation
+
+## Endpoint
+```
+GET /api/media
+```
+
+**Authentication:** Required (Bearer Token)
+
+## Description
+Search and filter media entries (movies, series) with multiple criteria and sorting options.
+
+---
+
+## Query Parameters
+
+| Parameter | Type | Description | Example |
+|-----------|------|-------------|---------|
+| `title` | string | Partial title match (case-insensitive) | `?title=matrix` |
+| `genre` | string | Filter by genre (case-insensitive) | `?genre=action` |
+| `mediaType` | string | Filter by type: `movie` or `series` | `?mediaType=movie` |
+| `releaseYear` | integer | Filter by exact release year | `?releaseYear=2003` |
+| `ageRestriction` | integer | Max age restriction (0, 6, 12, 16, 18) | `?ageRestriction=12` |
+| `minScore` | double | Minimum rating score (0.0 - 5.0) | `?minScore=4.5` |
+| `sortBy` | string | Sort results: `title`, `year`, `score` | `?sortBy=score` |
+
+**Note:** All parameters are optional and can be combined.
+
+---
+
+## Examples
+
+### 1. Get All Media
+```bash
+GET /api/media
+```
+
+### 2. Search by Title
+```bash
+# Partial match, case-insensitive
+GET /api/media?title=matrix
+
+# Returns: "The Matrix", "Matrix Reloaded", etc.
+```
+
+### 3. Filter by Genre
+```bash
+GET /api/media?genre=action
+
+# Returns all action movies/series
+```
+
+### 4. Filter by Media Type
+```bash
+# Movies only
+GET /api/media?mediaType=movie
+
+# Series only
+GET /api/media?mediaType=series
+```
+
+### 5. Filter by Release Year
+```bash
+GET /api/media?releaseYear=2003
+
+# Returns all media from 2003
+```
+
+### 6. Filter by Age Restriction
+```bash
+# Kid-friendly content (age 0-6)
+GET /api/media?ageRestriction=6
+
+# Teen content (age 12+)
+GET /api/media?ageRestriction=12
+
+# Adult content (age 18+)
+GET /api/media?ageRestriction=18
+```
+
+### 7. Filter by Minimum Rating
+```bash
+# Only highly rated content (4.5 stars and above)
+GET /api/media?minScore=4.5
+
+# Good content (3.0 stars and above)
+GET /api/media?minScore=3.0
+```
+
+### 8. Sorting
+```bash
+# Sort alphabetically by title
+GET /api/media?sortBy=title
+
+# Sort by release year (oldest first)
+GET /api/media?sortBy=year
+
+# Sort by rating (best first)
+GET /api/media?sortBy=score
+```
+
+### 9. Combined Filters
+```bash
+# Action movies from 2000+, high-rated
+GET /api/media?genre=action&mediaType=movie&minScore=4.0
+
+# Kid-friendly animated movies
+GET /api/media?genre=animation&mediaType=movie&ageRestriction=6
+
+# Best sci-fi movies, sorted by score
+GET /api/media?genre=sci-fi&mediaType=movie&sortBy=score
+```
+
+---
+
+## Response Format
+
+### Success (200 OK)
+```json
+[
+  {
+    "id": 1,
+    "creatorUserId": 1,
+    "title": "The Matrix",
+    "description": "A computer hacker learns...",
+    "mediaType": "movie",
+    "releaseYear": 1999,
+    "ageRestriction": 16,
+    "genres": ["action", "sci-fi"],
+    "score": 4.8
+  },
+  {
+    "id": 2,
+    "title": "Breaking Bad",
+    "description": "A high school chemistry teacher...",
+    "mediaType": "series",
+    "releaseYear": 2008,
+    "ageRestriction": 18,
+    "genres": ["drama", "crime"],
+    "score": 4.9
+  }
+]
+```
+
+### Empty Result (200 OK)
+```json
+[]
+```
+
+### Unauthorized (401)
+```json
+{
+  "error": "Missing or invalid bearer token"
+}
+```
+
+---
+
+## Implementation Details
+
+### Filter Logic
+- **Title:** Case-insensitive partial match using `Contains()`
+- **Genre:** Case-insensitive exact match in genres array
+- **MediaType:** Case-insensitive exact match (`movie` or `series`)
+- **ReleaseYear:** Exact year match
+- **AgeRestriction:** Returns media with age restriction ? specified value
+- **MinScore:** Returns media with score ? specified value
+
+### Sorting
+- **title:** Ascending alphabetical order
+- **year:** Ascending chronological order (oldest first)
+- **score:** Descending order (highest rating first)
+- **default:** No specific order (database order)
+
+### Performance
+- All filtering is done in-memory (LINQ)
+- For large datasets, consider database-level filtering
+- No pagination implemented (returns all matching results)
+
+---
+
+## Testing
+
+### PowerShell Test Script
+Run the included test script:
+```powershell
+.\test-search.ps1
+```
+
+### Manual Testing with curl
+```bash
+# Login first
+TOKEN=$(curl -X POST http://localhost:8080/api/users/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"testuser","password":"Test123!"}' \
+  | jq -r '.token')
+
+# Test search
+curl -X GET "http://localhost:8080/api/media?genre=action&minScore=4.0" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+---
+
+## Unit Tests
+See `MediaSearchTests.cs` for comprehensive unit tests covering:
+- ? Title search (partial & exact match)
+- ? Genre filtering
+- ? Media type filtering
+- ? Release year filtering
+- ? Age restriction filtering
+- ? Rating filtering
+- ? Combined filters
+- ? Sorting (title, year, score)
+- ? Edge cases (no results, case insensitivity)
+
+Run tests:
+```bash
+dotnet test --filter "FullyQualifiedName~MediaSearchTests"
+```
+
+---
+
+## Future Improvements
+- [ ] Add pagination (limit, offset)
+- [ ] Support for multiple genres (OR logic)
+- [ ] Range filters (year range, score range)
+- [ ] Full-text search in description
+- [ ] Performance optimization for large datasets

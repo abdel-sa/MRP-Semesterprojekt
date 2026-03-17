@@ -1,0 +1,147 @@
+﻿# Unit Test Übersicht - Semesterprojekt
+
+## Test-Statistik
+
+| Test-Klasse | Anzahl Tests | Kategorie |
+|-------------|--------------|-----------|
+| **AuthServiceTests** | 3 | Authentication & Authorization |
+| **MediaTests** | 6 | Media CRUD & Search |
+| **RatingTests** | 5 | Ratings & Boundary Tests |
+| **FavoritesTests** | 3 | Favorites Management |
+| **RecommendationTests** | 3 | Recommendation Algorithm |
+| **GESAMT** | **20** | ? Requirement erfüllt |
+
+---
+
+## Test-Details
+
+### 1. AuthServiceTests (3 Tests)
+**Testet:** Authentication Service, Bearer Token Validation
+
+- ? `ValidateBearer_WithValidToken_ReturnsUser`
+- ? `ValidateBearer_WithInvalidToken_ReturnsNull`
+- ? `ValidateBearer_WithNullAuthHeader_ReturnsNull`
+
+**Coverage:** Valid/Invalid token, Null handling, Bearer validation
+
+---
+
+### 2. MediaTests (6 Tests)
+**Testet:** Media CRUD Operations, Search & Filter
+
+- ? `RecalculateMediaScore_WithRatings_ReturnsAverage`
+- ? `SearchByTitle_PartialMatch_ReturnsMatchingMedia`
+- ? `SearchByGenre_ReturnsMatchingMedia`
+- ? `CreateMedia_WithValidData_CreatesSuccessfully`
+- ? `DeleteMedia_ExistingMedia_DeletesSuccessfully`
+
+**Coverage:** Score calculation, Search (title/genre), CRUD operations
+
+---
+
+### 3. RatingTests (5 Tests)
+**Testet:** Rating System, Boundary Value Analysis (1-5 Stars)
+
+- ? `CreateRating_WithValidStars_CreatesSuccessfully`
+- ? `CreateRating_WithMinimumStars_CreatesSuccessfully` (Boundary: 1)
+- ? `CreateRating_WithMaximumStars_CreatesSuccessfully` (Boundary: 5)
+- ? `UpdateRating_ExistingRating_UpdatesSuccessfully`
+- ? `CreateRating_OnePerUserPerMedia_EnforcesConstraint`
+
+**Coverage:** Boundary values (1-5 stars), Update, Business logic
+
+---
+
+### 4. FavoritesTests (3 Tests)
+**Testet:** Favorites System
+
+- ? `AddFavorite_ValidMediaAndUser_AddsSuccessfully`
+- ? `RemoveFavorite_ExistingFavorite_RemovesSuccessfully`
+- ? `RemoveFavoritesByMedia_DeletedMedia_RemovesAllFavorites`
+
+**Coverage:** Add/Remove favorites, Cascade delete
+
+---
+
+### 5. RecommendationTests (3 Tests)
+**Testet:** Recommendation Algorithm (White-Box Testing)
+
+- ? `GetRecommendations_GenreBasedLogic_WorksCorrectly`
+- ? `GetRecommendations_NoRatings_ReturnsTopScored`
+- ? `GetRecommendations_ExcludesAlreadyRated`
+
+**Coverage:** Genre-based recommendations, Top-rated fallback, Exclusion logic
+
+---
+
+## Test-Strategie
+
+### Testing Approach
+1. **Unit Tests:** Isolierte Tests für einzelne Komponenten
+2. **Boundary Value Analysis:** Min/Max Werte (1-5 Sterne)
+3. **White-Box Testing:** Interne Logik (Recommendation Algorithm)
+4. **Edge Cases:** Null-Werte, nicht existierende IDs
+
+### Test Coverage
+- ? **CRUD Operations** - Create, Delete
+- ? **Business Logic** - Score calculation, recommendations, one-rating-per-user
+- ? **Search & Filter** - Title, genre
+- ? **Authentication** - Token validation, Bearer format
+- ? **Boundary Tests** - Min/Max stars (1-5)
+- ? **Error Handling** - Null checks
+
+---
+
+## Tests ausführen
+
+### Alle Tests
+```bash
+dotnet test
+```
+
+### Einzelne Test-Klasse
+```bash
+dotnet test --filter "FullyQualifiedName~AuthServiceTests"
+dotnet test --filter "FullyQualifiedName~MediaTests"
+dotnet test --filter "FullyQualifiedName~RatingTests"
+dotnet test --filter "FullyQualifiedName~FavoritesTests"
+dotnet test --filter "FullyQualifiedName~RecommendationTests"
+```
+
+### Mit Details
+```bash
+dotnet test --logger "console;verbosity=detailed"
+```
+
+---
+
+## Qualitätsmetriken
+
+| Metrik | Wert | Status |
+|--------|------|--------|
+| Gesamte Tests | 20 | ? Erfüllt (?20) |
+| Test-Klassen | 5 | ? |
+| Boundary Tests | 3 | ? |
+| Business Logic Tests | 5 | ? |
+| CRUD Tests | 3 | ? |
+
+---
+
+## Best Practices
+
+? **Arrange-Act-Assert Pattern** in allen Tests
+? **Aussagekräftige Test-Namen** beschreiben was getestet wird
+? **Setup-Methoden** für Testdaten-Initialisierung
+? **Isolierte Tests** - keine Abhängigkeiten zwischen Tests
+? **Kommentare** für komplexe Testszenarien
+? **Verschiedene Test-Kategorien** (Boundary, White-Box, Edge Cases)
+
+---
+
+## Integration mit CI/CD
+
+Die Tests sind bereit für:
+- GitHub Actions
+- Azure DevOps Pipelines
+- Jenkins
+- Automatische Ausführung bei jedem Commit

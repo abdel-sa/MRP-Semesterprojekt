@@ -1,0 +1,168 @@
+﻿using System.Net;
+using Mrp.Server.Models;
+
+namespace Mrp.Server.Controllers;
+
+public static class MediaController
+{
+    public record MediaCreateDto(string Title, string Description, string MediaType, int ReleaseYear, List<string> Genres, int AgeRestriction);
+    public record MediaUpdateDto(string Title, string Description, string MediaType, int ReleaseYear, List<string> Genres, int AgeRestriction);
+
+    // POST /api/media
+    public static async Task CreateAsync(HttpListenerContext ctx, Storage.InMemoryStore store, Mrp.Server.Models.User requester)
+    {
+        var dto = await Mrp.Server.Http.Router.ReadJsonAsync<MediaCreateDto>(ctx.Request);
+        if (dto is null || string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.MediaType))
+        {
+            await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.BadRequest, new { error = "invalid body" });
+            return;
+        }
+
+        var media = new Media
+        {
+            Id = store.NextMediaId(),
+            CreatorUserId = requester.Id,
+            Title = dto.Title.Trim(),
+            Description = dto.Description?.Trim() ?? "",
+            MediaType = dto.MediaType.Trim().ToLowerInvariant(),
+            ReleaseYear = dto.ReleaseYear,
+            AgeRestriction = dto.AgeRestriction,
+            Genres = dto.Genres?.Select(g => g.Trim().ToLowerInvariant()).Distinct().ToList() ?? new List<string>()
+        };
+
+        store.Media.Add(media);
+        await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.Created, media);
+    }
+
+    // GET /api/media/{id}
+    public static async Task GetByIdAsync(HttpListenerContext ctx, Storage.InMemoryStore store, int id)
+    {
+        var media = store.Media.FirstOrDefault(m => m.Id == id);
+        if (media is null)
+        {
+            await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.NotFound, new { error = "media not found" });
+            return;
+        }
+        await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.OK, media);
+    }
+
+    // PUT /api/media/{id}
+    public static async Task UpdateAsync(HttpListenerContext ctx, Storage.InMemoryStore store, int id, Mrp.Server.Models.User requester)
+    {
+        var media = store.Media.FirstOrDefault(m => m.Id == id);
+        if (media is null)
+        {
+            await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.NotFound, new { error = "media not found" });
+            return;
+        }
+        if (media.CreatorUserId != requester.Id)
+        {
+            await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.Forbidden, new { error = "only creator can update" });
+            return;
+        }
+
+        var dto = await Mrp.Server.Http.Router.ReadJsonAsync<MediaUpdateDto>(ctx.Request);
+        if (dto is null)
+        {
+            await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.BadRequest, new { error = "invalid body" });
+            return;
+        }
+
+        media.Title = dto.Title;
+        media.Description = dto.Description ?? "";
+        media.MediaType = dto.MediaType.Trim().ToLowerInvariant();
+        media.ReleaseYear = dto.ReleaseYear;
+        media.AgeRestriction = dto.AgeRestriction;
+        media.Genres = dto.Genres?.Select(g => g.Trim().ToLowerInvariant()).Distinct().ToList() ?? new List<string>();
+
+        await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.OK, media);
+    }
+
+    // DELETE /api/media/{id}
+    public static async Task DeleteAsync(HttpListenerContext ctx, Storage.InMemoryStore store, int id, Mrp.Server.Models.User requester)
+    {
+        var media = store.Media.FirstOrDefault(m => m.Id == id);
+        if (media is null)
+        {
+            await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.NotFound, new { error = "media not found" });
+            return;
+        }
+        if (media.CreatorUserId != requester.Id)
+        {
+            await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.Forbidden, new { error = "only creator can delete" });
+            return;
+        }
+
+        store.Media.Remove(media);
+        store.Favorites.RemoveWhere(f => f.mediaId == id);
+        await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.NoContent, new { });
+    }
+
+    // GET /api/media?title=&genre=&mediaType=&releaseYear=&ageRestriction=&sortBy=
+    public static async Task SearchAsync(HttpListenerContext ctx, Storage.InMemoryStore store)
+    {
+        var q = ctx.Request.QueryString;
+        string? title = q["title"];
+        string? genre = q["genre"];
+        string? mediaType = q["mediaType"];
+        int.TryParse(q["releaseYear"], out int releaseYear);
+        int.TryParse(q["ageRestriction"], out int ageRestriction);
+        string? sortBy = q["sortBy"];
+
+        IEnumerable<Media> res = store.Media;
+
+        if (!string.IsNullOrWhiteSpace(title))
+        {
+            var t = title.Trim().ToLowerInvariant();
+            res = res.Where(m => m.Title.ToLowerInvariant().Contains(t));
+        }
+        if (!string.IsNullOrWhiteSpace(genre))
+        {
+            var g = genre.Trim().ToLowerInvariant();
+            res = res.Where(m => m.Genres.Contains(g));
+        }
+        if (!string.IsNullOrWhiteSpace(mediaType))
+        {
+            var mt = mediaType.Trim().ToLowerInvariant();
+            res = res.Where(m => m.MediaType == mt);
+        }
+        if (releaseYear > 0) res = res.Where(m => m.ReleaseYear == releaseYear);
+        if (ageRestriction > 0) res = res.Where(m => m.AgeRestriction == ageRestriction);
+
+        res = sortBy?.ToLowerInvariant() switch
+        {
+            "title" => res.OrderBy(m => m.Title),
+            "year" => res.OrderBy(m => m.ReleaseYear),
+            "score" => res.OrderByDescending(m => m.Score),
+            _ => res
+        };
+
+        await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.OK, res.ToList());
+    }
+
+    // POST /api/media/{id}/favorite
+    public static async Task FavoriteAsync(HttpListenerContext ctx, Storage.InMemoryStore store, int id, Mrp.Server.Models.User requester)
+    {
+        var media = store.Media.FirstOrDefault(m => m.Id == id);
+        if (media is null)
+        {
+            await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.NotFound, new { error = "media not found" });
+            return;
+        }
+        store.Favorites.Add((requester.Id, id));
+        await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.OK, new { ok = true });
+    }
+
+    // DELETE /api/media/{id}/favorite
+    public static async Task UnfavoriteAsync(HttpListenerContext ctx, Storage.InMemoryStore store, int id, Mrp.Server.Models.User requester)
+    {
+        var media = store.Media.FirstOrDefault(m => m.Id == id);
+        if (media is null)
+        {
+            await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.NotFound, new { error = "media not found" });
+            return;
+        }
+        store.Favorites.Remove((requester.Id, id));
+        await Mrp.Server.Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.NoContent, new { });
+    }
+}

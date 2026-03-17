@@ -1,0 +1,316 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für Media Search & Filter Funktionalität
+/// Testet alle Suchkriterien: Title, Genre, MediaType, ReleaseYear, AgeRestriction, Rating
+/// </summary>
+[TestFixture]
+public class MediaSearchTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+        
+        // Test-Daten vorbereiten
+        _store.CreateMedia(new Media
+        {
+            Title = "The Matrix",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 1999,
+            AgeRestriction = 16,
+            Genres = new List<string> { "action", "sci-fi" },
+            Score = 4.8
+        });
+
+        _store.CreateMedia(new Media
+        {
+            Title = "Finding Nemo",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2003,
+            AgeRestriction = 0,
+            Genres = new List<string> { "animation", "family" },
+            Score = 4.5
+        });
+
+        _store.CreateMedia(new Media
+        {
+            Title = "Breaking Bad",
+            MediaType = "series",
+            CreatorUserId = 1,
+            ReleaseYear = 2008,
+            AgeRestriction = 18,
+            Genres = new List<string> { "drama", "crime" },
+            Score = 4.9
+        });
+
+        _store.CreateMedia(new Media
+        {
+            Title = "Matrix Reloaded",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2003,
+            AgeRestriction = 16,
+            Genres = new List<string> { "action", "sci-fi" },
+            Score = 3.8
+        });
+    }
+
+    [Test]
+    public void SearchByTitle_PartialMatch_ReturnsMatchingMedia()
+    {
+        // Arrange
+        var searchTerm = "matrix";
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.Title.ToLowerInvariant().Contains(searchTerm.ToLowerInvariant()))
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(2), "Sollte 2 Matrix-Filme finden");
+        Assert.That(results.All(m => m.Title.ToLowerInvariant().Contains(searchTerm)), Is.True);
+    }
+
+    [Test]
+    public void SearchByTitle_ExactMatch_ReturnsSingleMedia()
+    {
+        // Arrange
+        var searchTerm = "Breaking Bad";
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.Title.Equals(searchTerm, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(1));
+        Assert.That(results[0].Title, Is.EqualTo("Breaking Bad"));
+    }
+
+    [Test]
+    public void SearchByGenre_ReturnsAllMatchingMedia()
+    {
+        // Arrange
+        var genre = "action";
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.Genres.Contains(genre, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(2), "Sollte 2 Action-Filme finden");
+        Assert.That(results.All(m => m.Genres.Any(g => g.Equals(genre, StringComparison.OrdinalIgnoreCase))), Is.True);
+    }
+
+    [Test]
+    public void SearchByMediaType_ReturnsOnlyMovies()
+    {
+        // Arrange
+        var mediaType = "movie";
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.MediaType.Equals(mediaType, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(3), "Sollte 3 Filme finden");
+        Assert.That(results.All(m => m.MediaType == mediaType), Is.True);
+    }
+
+    [Test]
+    public void SearchByMediaType_ReturnsOnlySeries()
+    {
+        // Arrange
+        var mediaType = "series";
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.MediaType.Equals(mediaType, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(1), "Sollte 1 Serie finden");
+        Assert.That(results[0].Title, Is.EqualTo("Breaking Bad"));
+    }
+
+    [Test]
+    public void SearchByReleaseYear_ReturnsMediaFromYear2003()
+    {
+        // Arrange
+        var year = 2003;
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.ReleaseYear == year)
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(2), "Sollte 2 Medien aus 2003 finden");
+        Assert.That(results.All(m => m.ReleaseYear == year), Is.True);
+    }
+
+    [Test]
+    public void SearchByAgeRestriction_ReturnsKidFriendlyContent()
+    {
+        // Arrange - Medien für Kinder (unter 6 Jahre)
+        var maxAge = 0;
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.AgeRestriction <= maxAge)
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(1), "Sollte 1 kinderfreundliches Medium finden");
+        Assert.That(results[0].Title, Is.EqualTo("Finding Nemo"));
+    }
+
+    [Test]
+    public void SearchByAgeRestriction_ReturnsAdultContent()
+    {
+        // Arrange - Nur für Erwachsene (ab 18)
+        var minAge = 18;
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.AgeRestriction >= minAge)
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(1), "Sollte 1 Erwachsenen-Medium finden");
+        Assert.That(results[0].Title, Is.EqualTo("Breaking Bad"));
+    }
+
+    [Test]
+    public void SearchByMinScore_ReturnsHighRatedMedia()
+    {
+        // Arrange - Nur gut bewertete Medien (Score >= 4.5)
+        var minScore = 4.5;
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.Score >= minScore)
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(3), "Sollte 3 gut bewertete Medien finden");
+        Assert.That(results.All(m => m.Score >= minScore), Is.True);
+    }
+
+    [Test]
+    public void SearchCombined_TitleAndGenre_ReturnsFilteredResults()
+    {
+        // Arrange - Suche nach "matrix" im Titel UND Genre "action"
+        var title = "matrix";
+        var genre = "action";
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.Title.ToLowerInvariant().Contains(title.ToLowerInvariant())
+                     && m.Genres.Contains(genre, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(2), "Sollte beide Matrix-Filme finden");
+    }
+
+    [Test]
+    public void SearchCombined_MediaTypeAndYear_ReturnsFilteredResults()
+    {
+        // Arrange - Filme aus 2003
+        var mediaType = "movie";
+        var year = 2003;
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.MediaType == mediaType && m.ReleaseYear == year)
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(2), "Sollte 2 Filme aus 2003 finden");
+    }
+
+    [Test]
+    public void SortByScore_Descending_ReturnsOrderedResults()
+    {
+        // Act
+        var results = _store.Media
+            .OrderByDescending(m => m.Score)
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(4));
+        Assert.That(results[0].Title, Is.EqualTo("Breaking Bad"), "Breaking Bad sollte den höchsten Score haben");
+        Assert.That(results[0].Score, Is.EqualTo(4.9));
+        Assert.That(results[^1].Score, Is.EqualTo(3.8), "Matrix Reloaded sollte den niedrigsten Score haben");
+    }
+
+    [Test]
+    public void SortByTitle_Ascending_ReturnsAlphabeticalOrder()
+    {
+        // Act
+        var results = _store.Media
+            .OrderBy(m => m.Title)
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(4));
+        Assert.That(results[0].Title, Is.EqualTo("Breaking Bad"), "Breaking Bad sollte alphabetisch zuerst kommen");
+        Assert.That(results[^1].Title, Is.EqualTo("The Matrix"), "The Matrix sollte alphabetisch zuletzt kommen");
+    }
+
+    [Test]
+    public void SortByYear_Ascending_ReturnsChronologicalOrder()
+    {
+        // Act
+        var results = _store.Media
+            .OrderBy(m => m.ReleaseYear)
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(4));
+        Assert.That(results[0].ReleaseYear, Is.EqualTo(1999), "The Matrix (1999) sollte zuerst kommen");
+        Assert.That(results[^1].ReleaseYear, Is.EqualTo(2008), "Breaking Bad (2008) sollte zuletzt kommen");
+    }
+
+    [Test]
+    public void SearchWithNoResults_ReturnsEmptyList()
+    {
+        // Arrange
+        var nonExistentTitle = "NonExistentMovie12345";
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.Title.ToLowerInvariant().Contains(nonExistentTitle.ToLowerInvariant()))
+            .ToList();
+
+        // Assert
+        Assert.That(results, Is.Empty, "Sollte keine Ergebnisse finden");
+    }
+
+    [Test]
+    public void SearchByMultipleGenres_ReturnsMediaWithAnyMatchingGenre()
+    {
+        // Arrange - Suche nach Action ODER Drama
+        var genres = new[] { "action", "drama" };
+
+        // Act
+        var results = _store.Media
+            .Where(m => m.Genres.Any(g => genres.Contains(g, StringComparer.OrdinalIgnoreCase)))
+            .ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(3), "Sollte 3 Medien mit Action oder Drama finden");
+    }
+}

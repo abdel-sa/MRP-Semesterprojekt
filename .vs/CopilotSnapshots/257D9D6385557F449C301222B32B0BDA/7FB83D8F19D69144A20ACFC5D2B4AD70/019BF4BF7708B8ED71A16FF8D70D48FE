@@ -1,0 +1,53 @@
+﻿using System.Net;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+using BCrypt.Net;
+
+namespace Mrp.Server.Controllers;
+
+public static class AuthController
+{
+    public record RegisterDto(string Username, string Password);
+    public record LoginDto(string Username, string Password);
+
+    public static async Task RegisterAsync(HttpListenerContext ctx, InMemoryStore store)
+    {
+        var dto = await Http.Router.ReadJsonAsync<RegisterDto>(ctx.Request);
+        if (dto is null || string.IsNullOrWhiteSpace(dto.Username) || string.IsNullOrWhiteSpace(dto.Password))
+        {
+            await Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.BadRequest, new { error = "username and password required" });
+            return;
+        }
+        if (store.Users.Any(u => u.Username.Equals(dto.Username, StringComparison.OrdinalIgnoreCase)))
+        {
+            await Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.Conflict, new { error = "username already exists" });
+            return;
+        }
+        var user = new User
+        {
+            Id = store.NextUserId(),
+            Username = dto.Username,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password)
+        };
+        store.Users.Add(user);
+        await Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.Created, new { id = user.Id, username = user.Username });
+    }
+
+    public static async Task LoginAsync(HttpListenerContext ctx, InMemoryStore store)
+    {
+        var dto = await Http.Router.ReadJsonAsync<LoginDto>(ctx.Request);
+        if (dto is null)
+        {
+            await Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.BadRequest, new { error = "invalid body" });
+            return;
+        }
+        var user = store.Users.FirstOrDefault(u => u.Username.Equals(dto.Username, StringComparison.OrdinalIgnoreCase));
+        if (user is null || !BCrypt.Net.BCrypt.Verify(dto.Password, user.PasswordHash))
+        {
+            await Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.Unauthorized, new { error = "invalid credentials" });
+            return;
+        }
+        var token = store.IssueToken(user);
+        await Http.Router.WriteJsonAsync(ctx, (int)HttpStatusCode.OK, new { token = token.Value });
+    }
+}

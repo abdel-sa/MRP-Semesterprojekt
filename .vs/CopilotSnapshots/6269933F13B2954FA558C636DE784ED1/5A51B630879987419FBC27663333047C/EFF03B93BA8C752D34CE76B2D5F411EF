@@ -1,0 +1,248 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+
+/// Unit Tests für Media - CRUD Operations, Search & Filter
+
+[TestFixture]
+public class MediaTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+    }
+
+    // === Score Calculation Tests ===
+    
+    [Test]
+    public void RecalculateMediaScore_WithRatings_ReturnsAverage()
+    {
+        // Arrange
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+        _store.CreateRating(new Rating { MediaId = media.Id, UserId = 1, Stars = 4 });
+        _store.CreateRating(new Rating { MediaId = media.Id, UserId = 2, Stars = 5 });
+
+        // Act
+        _store.RecalculateMediaScore(media.Id);
+
+        // Assert
+        var result = _store.GetMediaById(media.Id);
+        Assert.That(result!.Score, Is.EqualTo(4.5));
+    }
+
+    [Test]
+    public void RecalculateMediaScore_WithNoRatings_ReturnsZero()
+    {
+        // Arrange
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        // Act
+        _store.RecalculateMediaScore(media.Id);
+
+        // Assert
+        var result = _store.GetMediaById(media.Id);
+        Assert.That(result!.Score, Is.EqualTo(0.0));
+    }
+
+    [Test]
+    public void RecalculateMediaScore_WithOneRating_ReturnsSameScore()
+    {
+        // Arrange
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+        _store.CreateRating(new Rating { MediaId = media.Id, UserId = 1, Stars = 5 });
+
+        // Act
+        _store.RecalculateMediaScore(media.Id);
+
+        // Assert
+        var result = _store.GetMediaById(media.Id);
+        Assert.That(result!.Score, Is.EqualTo(5.0));
+    }
+
+    // === Search & Filter Tests ===
+
+    [Test]
+    public void SearchByTitle_PartialMatch_ReturnsMatchingMedia()
+    {
+        // Arrange
+        _store.CreateMedia(new Media { Title = "The Matrix", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 1999, AgeRestriction = 16 });
+        _store.CreateMedia(new Media { Title = "Matrix Reloaded", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2003, AgeRestriction = 16 });
+        _store.CreateMedia(new Media { Title = "Finding Nemo", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2003, AgeRestriction = 0 });
+
+        // Act
+        var results = _store.Media.Where(m => m.Title.ToLowerInvariant().Contains("matrix")).ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void SearchByMediaType_ReturnsOnlyMovies()
+    {
+        // Arrange
+        _store.CreateMedia(new Media { Title = "Movie 1", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2020, AgeRestriction = 12 });
+        _store.CreateMedia(new Media { Title = "Series 1", MediaType = "series", CreatorUserId = 1, ReleaseYear = 2020, AgeRestriction = 12 });
+        _store.CreateMedia(new Media { Title = "Movie 2", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2021, AgeRestriction = 16 });
+
+        // Act
+        var results = _store.Media.Where(m => m.MediaType == "movie").ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(2));
+        Assert.That(results.All(m => m.MediaType == "movie"), Is.True);
+    }
+
+    [Test]
+    public void SearchByReleaseYear_ReturnsCorrectMedia()
+    {
+        // Arrange
+        _store.CreateMedia(new Media { Title = "Movie 2020", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2020, AgeRestriction = 12 });
+        _store.CreateMedia(new Media { Title = "Movie 2021", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2021, AgeRestriction = 12 });
+
+        // Act
+        var results = _store.Media.Where(m => m.ReleaseYear == 2020).ToList();
+
+        // Assert
+        Assert.That(results.Count, Is.EqualTo(1));
+        Assert.That(results[0].Title, Is.EqualTo("Movie 2020"));
+    }
+
+    [Test]
+    public void SortByScore_Descending_ReturnsOrderedResults()
+    {
+        // Arrange
+        var m1 = _store.CreateMedia(new Media { Title = "Low Score", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2020, AgeRestriction = 12, Score = 2.5 });
+        var m2 = _store.CreateMedia(new Media { Title = "High Score", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2020, AgeRestriction = 12, Score = 4.8 });
+        var m3 = _store.CreateMedia(new Media { Title = "Mid Score", MediaType = "movie", CreatorUserId = 1, ReleaseYear = 2020, AgeRestriction = 12, Score = 3.5 });
+
+        // Act
+        var results = _store.Media.OrderByDescending(m => m.Score).ToList();
+
+        // Assert
+        Assert.That(results[0].Title, Is.EqualTo("High Score"));
+        Assert.That(results[^1].Title, Is.EqualTo("Low Score"));
+    }
+
+    // === CRUD Tests ===
+
+    [Test]
+    public void CreateMedia_WithValidData_CreatesSuccessfully()
+    {
+        // Arrange & Act
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "New Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2024,
+            AgeRestriction = 12,
+            Genres = new List<string> { "action", "sci-fi" }
+        });
+
+        // Assert
+        Assert.That(media.Id, Is.GreaterThan(0));
+        Assert.That(media.Title, Is.EqualTo("New Movie"));
+    }
+
+    [Test]
+    public void GetMediaById_ExistingMedia_ReturnsMedia()
+    {
+        // Arrange
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        // Act
+        var result = _store.GetMediaById(media.Id);
+
+        // Assert
+        Assert.That(result, Is.Not.Null);
+        Assert.That(result!.Title, Is.EqualTo("Test Movie"));
+    }
+
+    [Test]
+    public void GetMediaById_NonExistingMedia_ReturnsNull()
+    {
+        // Act
+        var result = _store.GetMediaById(99999);
+
+        // Assert
+        Assert.That(result, Is.Null);
+    }
+
+    [Test]
+    public void UpdateMedia_ExistingMedia_UpdatesSuccessfully()
+    {
+        // Arrange
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Original Title",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+        media.Title = "Updated Title";
+
+        // Act
+        var success = _store.UpdateMedia(media);
+
+        // Assert
+        Assert.That(success, Is.True);
+        var result = _store.GetMediaById(media.Id);
+        Assert.That(result!.Title, Is.EqualTo("Updated Title"));
+    }
+
+    [Test]
+    public void DeleteMedia_ExistingMedia_DeletesSuccessfully()
+    {
+        // Arrange
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "To Delete",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        // Act
+        var success = _store.DeleteMedia(media.Id);
+
+        // Assert
+        Assert.That(success, Is.True);
+        Assert.That(_store.GetMediaById(media.Id), Is.Null);
+    }
+}

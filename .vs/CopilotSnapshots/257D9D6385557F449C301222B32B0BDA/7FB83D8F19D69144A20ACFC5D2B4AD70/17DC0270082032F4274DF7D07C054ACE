@@ -1,0 +1,96 @@
+﻿using System.Net;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Mrp.Server.Http;
+
+public class Router
+{
+    private readonly Storage.InMemoryStore _store;
+    private readonly Services.AuthService _auth;
+
+    public Router(Storage.InMemoryStore store, Services.AuthService auth)
+    {
+        _store = store;
+        _auth = auth;
+    }
+
+    public async Task HandleAsync(HttpListenerContext ctx)
+    {
+        try
+        {
+            var req = ctx.Request;
+            var res = ctx.Response;
+
+            // CORS für Postman/Browser
+            res.Headers.Add("Access-Control-Allow-Origin", "*");
+            res.Headers.Add("Access-Control-Allow-Headers", "Content-Type, Authorization");
+            if (req.HttpMethod == "OPTIONS")
+            {
+                res.StatusCode = (int)HttpStatusCode.NoContent;
+                res.Close();
+                return;
+            }
+
+            var path = req.Url!.AbsolutePath.TrimEnd('/');
+
+            // Öffentliche Endpoints
+            if (req.HttpMethod == "POST" && path == "/api/users/register")
+            {
+                await Controllers.AuthController.RegisterAsync(ctx, _store);
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && path == "/api/users/login")
+            {
+                await Controllers.AuthController.LoginAsync(ctx, _store);
+                return;
+            }
+
+            // Geschützte Bereiche (Token erforderlich)
+            var user = _auth.ValidateBearer(req.Headers["Authorization"]);
+            if (user is null)
+            {
+                await WriteJsonAsync(ctx, (int)HttpStatusCode.Unauthorized,
+                    new { error = "Missing or invalid bearer token" });
+                return;
+            }
+
+            // GET /api/users/{id}/profile
+            var matchProfile = Regex.Match(path, @"^/api/users/(?<id>\d+)/profile$");
+            if (req.HttpMethod == "GET" && matchProfile.Success)
+            {
+                var id = int.Parse(matchProfile.Groups["id"].Value);
+                await Controllers.UsersController.GetProfileAsync(ctx, _store, id, user);
+                return;
+            }
+
+            await WriteJsonAsync(ctx, (int)HttpStatusCode.NotFound,
+                new { error = "Not Found" });
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(ctx, (int)HttpStatusCode.InternalServerError,
+                new { error = "Server error", detail = ex.Message });
+        }
+    }
+
+    public static async Task<T?> ReadJsonAsync<T>(HttpListenerRequest req)
+    {
+        using var reader = new StreamReader(req.InputStream, req.ContentEncoding);
+        var body = await reader.ReadToEndAsync();
+        if (string.IsNullOrWhiteSpace(body)) return default;
+        return JsonSerializer.Deserialize<T>(body,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+    }
+
+    public static async Task WriteJsonAsync(HttpListenerContext ctx, int statusCode, object obj)
+    {
+        var json = JsonSerializer.Serialize(obj);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+        ctx.Response.ContentType = "application/json";
+        ctx.Response.StatusCode = statusCode;
+        await ctx.Response.OutputStream.WriteAsync(bytes, 0, bytes.Length);
+        ctx.Response.Close();
+    }
+}

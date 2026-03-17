@@ -1,0 +1,32 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Services
+{
+    public class AuthService
+    {
+        private readonly InMemoryStore _store;
+        public AuthService(InMemoryStore store)
+        {
+            _store = store;
+        }
+
+        public User? ValidateBearer(string? authorization)
+        {
+            if (string.IsNullOrWhiteSpace(authorization)) return null;
+
+            if (!authorization.StartsWith("Bearer ")) return null;
+
+            var tokenValue = authorization.Substring("Bearer ".Length);
+
+            if (!_store.Tokens.TryGetValue(tokenValue, out var token)) return null;
+
+            return _store.Users.FirstOrDefault(u => u.Id == token.UserId);
+        }
+    }
+}

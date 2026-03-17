@@ -1,0 +1,59 @@
+# Build artifacts
+**/bin/
+**/obj/
+**/out/
+
+# Visual Studio
+**/.vs/
+**/.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Test results
+**/TestResults/
+**/*.trx
+
+# NuGet packages
+**/packages/
+**/*.nupkg
+**/*.snupkg
+
+# Git
+**/.git/
+**/.gitignore
+**/.gitattributes
+
+# Documentation
+**/*.md
+**/docs/
+
+# Docker
+**/Dockerfile*
+**/docker-compose*
+**/.dockerignore
+
+# Node
+**/node_modules/
+**/npm-debug.log
+
+# Logs
+**/logs/
+**/*.log
+
+# Temp files
+**/temp/
+**/tmp/
+
+# OS files
+**/.DS_Store
+**/Thumbs.db
+
+# Database files (local development)
+**/pgdata/
+**/*.db
+**/*.sqlite
+
+# Test data
+**/test-data/

@@ -1,0 +1,64 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für Media Score Calculation
+/// </summary>
+[TestFixture]
+public class MediaTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+    }
+
+    [Test]
+    public void RecalculateMediaScore_WithNoRatings_ReturnsZero()
+    {
+        // Arrange
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+
+        // Act
+        _store.RecalculateMediaScore(media.Id);
+
+        // Assert
+        var result = _store.GetMediaById(media.Id);
+        Assert.That(result!.Score, Is.EqualTo(0.0));
+    }
+
+    [Test]
+    public void RecalculateMediaScore_WithRatings_ReturnsAverage()
+    {
+        // Arrange
+        var media = _store.CreateMedia(new Media
+        {
+            Title = "Test Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12
+        });
+        _store.CreateRating(new Rating { MediaId = media.Id, UserId = 1, Stars = 4 });
+        _store.CreateRating(new Rating { MediaId = media.Id, UserId = 2, Stars = 5 });
+
+        // Act
+        _store.RecalculateMediaScore(media.Id);
+
+        // Assert
+        var result = _store.GetMediaById(media.Id);
+        Assert.That(result!.Score, Is.EqualTo(4.5));
+    }
+}

@@ -1,0 +1,16 @@
+{
+  "ExpandedNodes": [
+    "",
+    "\\initdb",
+    "\\Semesterprojekt",
+    "\\Semesterprojekt.Test",
+    "\\Semesterprojekt.Test\\bin",
+    "\\Semesterprojekt\\Controllers",
+    "\\Semesterprojekt\\Http",
+    "\\Semesterprojekt\\Models",
+    "\\Semesterprojekt\\Services",
+    "\\Semesterprojekt\\Storage"
+  ],
+  "SelectedNode": "\\Semesterprojekt\\Http\\Router.cs",
+  "PreviewInSolutionExplorer": false
+}

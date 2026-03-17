@@ -1,0 +1,52 @@
+﻿version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: mrp_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mrp_user
+      POSTGRES_PASSWORD: mrp_secure_password_2024
+      POSTGRES_DB: mrp_database
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mrp_user -d mrp_database"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - mrp_network
+
+  # MRP Application
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mrp_app
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # PostgreSQL Connection String
+      MRP_DB: "Host=postgres;Port=5432;Database=mrp_database;Username=mrp_user;Password=mrp_secure_password_2024"
+      ASPNETCORE_URLS: "http://+:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - mrp_network
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  mrp_network:
+    driver: bridge

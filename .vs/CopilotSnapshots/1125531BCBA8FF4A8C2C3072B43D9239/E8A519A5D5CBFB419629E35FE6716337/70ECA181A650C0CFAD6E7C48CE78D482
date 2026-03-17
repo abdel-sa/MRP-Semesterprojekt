@@ -1,0 +1,92 @@
+﻿using NUnit.Framework;
+using Mrp.Server.Models;
+using Mrp.Server.Storage;
+
+namespace Semesterprojekt.Test;
+
+/// <summary>
+/// Unit Tests für Recommendation System - White Box Testing
+/// </summary>
+[TestFixture]
+public class RecommendationTests
+{
+    private IMrpRepository _store = null!;
+
+    [SetUp]
+    public void Setup()
+    {
+        _store = new InMemoryStore();
+    }
+
+    [Test]
+    public void GetRecommendations_GenreBasedLogic_WorksCorrectly()
+    {
+        // Arrange: White Box Test - Genre-basierte Empfehlungslogik prüfen
+        var user = new User { Id = 1, Username = "testuser", PasswordHash = "hash" };
+        _store.Users.Add(user);
+
+        var actionMovie1 = _store.CreateMedia(new Media
+        {
+            Title = "Action Movie 1",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2020,
+            AgeRestriction = 12,
+            Genres = new List<string> { "action", "thriller" },
+            Score = 4.2
+        });
+
+        var actionMovie2 = _store.CreateMedia(new Media
+        {
+            Title = "Action Movie 2",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2021,
+            AgeRestriction = 16,
+            Genres = new List<string> { "action", "adventure" },
+            Score = 4.7
+        });
+
+        var comedyMovie = _store.CreateMedia(new Media
+        {
+            Title = "Comedy Movie",
+            MediaType = "movie",
+            CreatorUserId = 1,
+            ReleaseYear = 2022,
+            AgeRestriction = 6,
+            Genres = new List<string> { "comedy" },
+            Score = 3.8
+        });
+
+        // User bewertet Action-Film
+        _store.CreateRating(new Rating { MediaId = actionMovie1.Id, UserId = user.Id, Stars = 5 });
+
+        // Act: Recommendation-Logik (aus RecommendationController)
+        var ratedMediaIds = _store.Ratings
+            .Where(r => r.UserId == user.Id)
+            .Select(r => r.MediaId)
+            .Distinct()
+            .ToList();
+
+        var favGenre = _store.Media
+            .Where(m => ratedMediaIds.Contains(m.Id))
+            .SelectMany(m => m.Genres ?? new List<string>())
+            .GroupBy(g => g, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count())
+            .Select(g => g.Key)
+            .FirstOrDefault();
+
+        var recommendations = _store.Media
+            .Where(m => (m.Genres ?? new List<string>()).Contains(favGenre!, StringComparer.OrdinalIgnoreCase)
+                     && !ratedMediaIds.Contains(m.Id))
+            .OrderByDescending(m => m.Score)
+            .Take(5)
+            .ToList();
+
+        // Assert: Favoriten-Genre sollte "action" sein
+        Assert.That(favGenre, Is.EqualTo("action").IgnoreCase, "Genre-Erkennung sollte 'action' liefern");
+        Assert.That(recommendations.Count, Is.EqualTo(1), "Sollte 1 Action-Film empfehlen");
+        Assert.That(recommendations[0].Title, Is.EqualTo("Action Movie 2"), "Sollte höher bewerteten Action-Film empfehlen");
+        Assert.That(recommendations.Any(m => m.Title == "Comedy Movie"), Is.False, "Comedy sollte nicht empfohlen werden");
+    }
+}

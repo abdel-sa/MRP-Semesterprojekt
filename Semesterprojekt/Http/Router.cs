@@ -31,6 +31,13 @@ public class Router
             Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {req.HttpMethod} {path}"); // Logge Request
 
            
+            // Health check - No authentication required
+            if (req.HttpMethod == "GET" && path == "/health")
+            {
+                await WriteJsonAsync(ctx, 200, new { status = "ok", version = "1.0", app = "MRP - Media Rating Platform" });
+                return;
+            }
+
             // Public endpoints - Keine Authentifizierung erforderlich
             // ---------------------
             if (req.HttpMethod == "POST" && path == "/api/users/register")
